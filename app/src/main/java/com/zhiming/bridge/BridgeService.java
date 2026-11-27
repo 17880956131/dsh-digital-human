@@ -73,7 +73,13 @@ public class BridgeService extends Service implements SensorEventListener {
         BatteryManager battery = (BatteryManager) getSystemService(Context.BATTERY_SERVICE);
         int level = battery.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY);
         boolean charging = battery.isCharging();
-        int tempTenths = battery.getIntProperty(BatteryManager.BATTERY_PROPERTY_TEMPERATURE);
+        int tempTenths = 0;
+        try {
+            android.content.Intent batteryIntent = registerReceiver(null,
+                    new android.content.IntentFilter(android.content.Intent.ACTION_BATTERY_CHANGED));
+            if (batteryIntent != null) tempTenths = batteryIntent.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, 0);
+        } catch (Exception ignored) {
+        }
         post("battery", "电量 " + level + "%，" + (charging ? "充电中" : "未充电")
                 + (tempTenths > 0 ? "，电池温度 " + (tempTenths / 10.0) + "℃" : ""));
 
