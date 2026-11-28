@@ -59,6 +59,10 @@ public class BridgeService extends Service implements SensorEventListener {
     private float walkSpeed = 1.2f;
     private float walkDir = 1f;
     private long walkPausedUntil = 0;
+    private float targetX = -1f;
+    private float targetY = -1f;
+    private long pauseUntil = 0;
+    private boolean shyMode = false;
 
     private final Runnable tick = new Runnable() {
         @Override public void run() {
@@ -196,6 +200,22 @@ public class BridgeService extends Service implements SensorEventListener {
         }
 
         @android.webkit.JavascriptInterface
+        public void dragBy(float dx, float dy) {
+            handler.post(() -> {
+                if (overlayParams == null || overlayManager == null || overlayView == null) return;
+                float density = getResources().getDisplayMetrics().density;
+                android.util.DisplayMetrics metrics = getResources().getDisplayMetrics();
+                int maxX = metrics.widthPixels - (int) (180 * density);
+                int maxY = metrics.heightPixels - (int) (300 * density) - (int) (40 * density);
+                overlayParams.x = Math.max(0, Math.min(maxX, overlayParams.x + (int) (dx * density)));
+                overlayParams.y = Math.max(0, Math.min(maxY, overlayParams.y + (int) (dy * density)));
+                walkPausedUntil = System.currentTimeMillis() + 3000;
+                targetX = -1f;
+                try { overlayManager.updateViewLayout(overlayView, overlayParams); } catch (Exception ignored) {}
+            });
+        }
+
+        @android.webkit.JavascriptInterface
         public void setExpression(String expression) {
             float speed;
             switch (expression == null ? "" : expression) {
@@ -206,21 +226,49 @@ public class BridgeService extends Service implements SensorEventListener {
                 case "shy": speed = 0.25f; break;
                 default: speed = 1.2f;
             }
-            handler.post(() -> walkSpeed = speed);
+            handler.post(() -> {
+                walkSpeed = speed;
+                shyMode = "shy".equals(expression);
+            });
         }
     }
 
     private void startWalker() {
         handler.postDelayed(new Runnable() {
             @Override public void run() {
-                if (overlayView == null || overlayParams == null) return;
-                boolean paused = System.currentTimeMillis() < walkPausedUntil;
-                if (!paused && walkSpeed > 0.05f) {
-                    android.util.DisplayMetrics metrics = getResources().getDisplayMetrics();
-                    int maxX = metrics.widthPixels - (int) (180 * metrics.density);
-                    overlayParams.x += (int) (walkDir * walkSpeed);
-                    if (overlayParams.x >= maxX) { overlayParams.x = maxX; walkDir = -1f; }
-                    if (overlayParams.x <= 0) { overlayParams.x = 0; walkDir = 1f; }
+                if (overlayView == null || overlayParams == null) {
+                    handler.postDelayed(this, 200);
+                    return;
+                }
+                long now = System.currentTimeMillis();
+                if (now < walkPausedUntil || now < pauseUntil) {
+                    handler.postDelayed(this, 60);
+                    return;
+                }
+                android.util.DisplayMetrics metrics = getResources().getDisplayMetrics();
+                int maxX = Math.max(1, metrics.widthPixels - (int) (180 * metrics.density));
+                int maxY = Math.max(1, metrics.heightPixels - (int) (300 * metrics.density) - (int) (40 * metrics.density));
+                if (targetX < 0 || targetY < 0) {
+                    if (shyMode) {
+                        targetX = (overlayParams.x < maxX / 2) ? 4 : maxX - 4;
+                        targetY = maxY - 10;
+                    } else {
+                        targetX = 20 + (float) Math.random() * Math.max(1, maxX - 40);
+                        targetY = maxY * (0.35f + (float) Math.random() * 0.55f);
+                    }
+                }
+                float dx = targetX - overlayParams.x;
+                float dy = targetY - overlayParams.y;
+                float distance = (float) Math.sqrt(dx * dx + dy * dy);
+                if (distance < 6f) {
+                    targetX = -1f;
+                    targetY = -1f;
+                    pauseUntil = now + 2500 + (long) (Math.random() * 4000);
+                } else if (walkSpeed > 0.05f) {
+                    float step = walkSpeed * 6f;
+                    float factor = Math.min(1f, step / distance);
+                    overlayParams.x = Math.max(0, Math.min(maxX, Math.round(overlayParams.x + dx * factor)));
+                    overlayParams.y = Math.max(0, Math.min(maxY, Math.round(overlayParams.y + dy * factor)));
                     try { overlayManager.updateViewLayout(overlayView, overlayParams); } catch (Exception ignored) {}
                 }
                 handler.postDelayed(this, 50);
