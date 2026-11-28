@@ -127,6 +127,20 @@ public class BridgeService extends Service implements SensorEventListener {
         params.y = Math.max(0, metrics.heightPixels - (int) (320 * metrics.density));
         params.width = (int) (180 * metrics.density);
 
+        FrameLayout.LayoutParams webParams = new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT);
+        root.addView(web, webParams);
+
+        Button drag = new Button(this);
+        drag.setText("✥");
+        drag.setTextSize(12);
+        drag.setBackgroundColor(Color.argb(90, 0, 0, 0));
+        drag.setTextColor(Color.argb(200, 255, 255, 255));
+        FrameLayout.LayoutParams dragParams = new FrameLayout.LayoutParams(
+                (int) (34 * getResources().getDisplayMetrics().density),
+                (int) (30 * getResources().getDisplayMetrics().density));
+        dragParams.gravity = Gravity.TOP | Gravity.END;
+        root.addView(drag, dragParams);
         final int[] startX = new int[2];
         final int[] startY = new int[2];
         drag.setOnTouchListener((v, event) -> {
@@ -146,20 +160,7 @@ public class BridgeService extends Service implements SensorEventListener {
             return false;
         });
 
-        FrameLayout.LayoutParams webParams = new FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT);
-        root.addView(web, webParams);
 
-        Button drag = new Button(this);
-        drag.setText("✥");
-        drag.setTextSize(12);
-        drag.setBackgroundColor(Color.argb(90, 0, 0, 0));
-        drag.setTextColor(Color.argb(200, 255, 255, 255));
-        FrameLayout.LayoutParams dragParams = new FrameLayout.LayoutParams(
-                (int) (34 * getResources().getDisplayMetrics().density),
-                (int) (30 * getResources().getDisplayMetrics().density));
-        dragParams.gravity = Gravity.TOP | Gravity.END;
-        root.addView(drag, dragParams);
 
         Button close = new Button(this);
         close.setText("×");
