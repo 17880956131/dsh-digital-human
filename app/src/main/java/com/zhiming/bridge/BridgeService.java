@@ -12,6 +12,7 @@ import android.hardware.Sensor;
 import android.hardware.SensorEvent;
 import android.hardware.SensorEventListener;
 import android.hardware.SensorManager;
+import android.net.TrafficStats;
 import android.os.BatteryManager;
 import android.os.Handler;
 import android.os.IBinder;
@@ -32,6 +33,11 @@ public class BridgeService extends Service implements SensorEventListener {
     private float light = -1f;
     private float[] gravity = null;
     private long lastPost = 0;
+    private long lastCpuTotal = 0;
+    private long lastCpuIdle = 0;
+    private long lastRx = 0;
+    private long lastTx = 0;
+    private long lastNetAt = 0;
 
     private final Runnable tick = new Runnable() {
         @Override public void run() {
@@ -88,6 +94,51 @@ public class BridgeService extends Service implements SensorEventListener {
 
         if (NotifyListener.count > 0) post("notification", "通知栏有 " + NotifyListener.count + " 条通知");
         if (light >= 0) post("light", "环境光 " + Math.round(light) + " lux");
+        collectResources();
+    }
+
+    private void collectResources() {
+        try (java.io.BufferedReader reader = new java.io.BufferedReader(
+                new java.io.FileReader("/proc/stat"))) {
+            String line = reader.readLine();
+            if (line != null && line.startsWith("cpu ")) {
+                String[] parts = line.trim().split("\\s+");
+                long total = 0;
+                for (int i = 1; i < parts.length; i++) total += Long.parseLong(parts[i]);
+                long idle = Long.parseLong(parts[4]) + (parts.length > 5 ? Long.parseLong(parts[5]) : 0);
+                if (lastCpuTotal > 0 && total > lastCpuTotal) {
+                    double busy = 100.0 * (1 - (double) (idle - lastCpuIdle) / (total - lastCpuTotal));
+                    post("cpu", "CPU 占用 " + Math.max(0, Math.min(100, Math.round(busy))) + "%");
+                }
+                lastCpuTotal = total;
+                lastCpuIdle = idle;
+            }
+        } catch (Exception ignored) {
+        }
+        try {
+            long rx = TrafficStats.getTotalRxBytes();
+            long tx = TrafficStats.getTotalTxBytes();
+            long now = System.currentTimeMillis();
+            if (lastNetAt > 0 && now > lastNetAt && rx >= 0 && tx >= 0) {
+                long seconds = Math.max(1, (now - lastNetAt) / 1000);
+                long rxRate = Math.max(0, (rx - lastRx) / seconds);
+                long txRate = Math.max(0, (tx - lastTx) / seconds);
+                post("network", "网络 下 " + rxRate / 1024 + " KB/s，上 " + txRate / 1024 + " KB/s");
+            }
+            lastRx = rx;
+            lastTx = tx;
+            lastNetAt = now;
+        } catch (Exception ignored) {
+        }
+        try {
+            BatteryManager battery = (BatteryManager) getSystemService(Context.BATTERY_SERVICE);
+            int microAmps = battery.getIntProperty(BatteryManager.BATTERY_PROPERTY_CURRENT_NOW);
+            if (microAmps != 0 && microAmps != Integer.MIN_VALUE) {
+                int mA = Math.round(Math.abs(microAmps) / 1000.0f);
+                post("power", "电流 " + mA + " mA" + (microAmps < 0 ? "（放电）" : "（充电）"));
+            }
+        } catch (Exception ignored) {
+        }
     }
 
     private String foregroundPackage() {
