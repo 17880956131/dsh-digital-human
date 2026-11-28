@@ -37,7 +37,7 @@ import sqlite3
 
 from behavior_model import BehaviorModel
 from policy_model import PolicyModel
-from layer_models import LayerModelManager
+from layer_models import fit_features, LayerModelManager
 from policy_model import EXPRESSIONS, GESTURES
 from quality_model import QualityModel
 import model_store
@@ -417,7 +417,7 @@ def thought_turbulence(limit=120):
         if X.shape[0]:
             predictions = {}
             for bucket, model in layers.models.items():
-                logits = X @ model["w_expr"] + model["b_expr"]
+                logits = fit_features(X, model) @ model["w_expr"] + model["b_expr"]
                 predictions[bucket] = logits.argmax(axis=1)
             buckets = list(predictions)
             for i in range(len(buckets)):
@@ -3075,7 +3075,7 @@ def ensemble_accuracy(exclude=None, limit=80, rows=None):
             continue
         weight = (max(float(meta.get("adapted_weight") or meta.get("weight") or 0.2), 1e-6) ** power) * (
             max(float(meta.get("samples") or 1), 1) ** sample_power)
-        logits = X @ model["w_expr"] + model["b_expr"]
+        logits = fit_features(X, model) @ model["w_expr"] + model["b_expr"]
         logits -= logits.max(axis=1, keepdims=True)
         probs = np.exp(logits)
         probs /= probs.sum(axis=1, keepdims=True)

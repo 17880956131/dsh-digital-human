@@ -265,6 +265,18 @@ def _graph_features(text, cache):
     return [min(1.0, mentions / 20.0), coverage, min(1.0, edges / 40.0), min(1.0, len(entities) / 5.0)]
 
 
+def fit_features(X, model):
+    """把特征矩阵对齐到模型期望的宽度（旧层截断，新层零填充）。"""
+    X = np.asarray(X, dtype=np.float64)
+    width = int(model["w_expr"].shape[0])
+    if X.shape[1] == width:
+        return X
+    if X.shape[1] > width:
+        return X[:, :width]
+    pad = np.zeros((X.shape[0], width - X.shape[1]), dtype=X.dtype)
+    return np.hstack([X, pad])
+
+
 class LayerModelManager:
     def __init__(self, trajectory_db, layers_dir):
         self.trajectory_db = trajectory_db
@@ -426,7 +438,8 @@ class LayerModelManager:
             other_vec = np.asarray(other, dtype=np.float64)
             width = min(unit.shape[0], other_vec.shape[0])
             other_unit = other_vec[:width] / (np.linalg.norm(other_vec[:width]) or 1.0)
-            similarity = float(unit[:width] @ other_unit)
+            n = min(len(unit), len(other_unit))
+            similarity = float(unit[:n] @ other_unit[:n])
             if similarity >= 0.97:
                 duplicate_of = meta.get("label")
                 break
@@ -496,7 +509,7 @@ class LayerModelManager:
                        bool(snapshot.get("speaking")), snapshot.get("params") or {},
                        snapshot.get("mood") or "平静").reshape(1, -1)
             for model_bucket, model in self.models.items():
-                logits = x @ model["w_expr"] + model["b_expr"]
+                logits = fit_features(np.asarray([x]), model)[0] @ model["w_expr"] + model["b_expr"]
                 predicted = EXPRESSIONS[int(logits.argmax())]
                 if predicted != entry["next_expression"]:
                     overrides.append(self.meta.get(model_bucket, {}).get("label", str(model_bucket)))
@@ -782,7 +795,7 @@ class LayerModelManager:
             return [], {"contested": 0, "picked": 0}
         predictions = {}
         for bucket, model in self.models.items():
-            logits = X @ model["w_expr"] + model["b_expr"]
+            logits = fit_features(X, model) @ model["w_expr"] + model["b_expr"]
             predictions[bucket] = logits.argmax(axis=1)
         scored = []
         for idx in range(len(rows)):
@@ -875,7 +888,7 @@ class LayerModelManager:
                 meta = self.meta.get(bucket, {})
                 if meta.get("rejected") or meta.get("fossil") or (meta.get("semantic") or {}).get("stale"):
                     continue
-                pred = (X @ model["w_expr"] + model["b_expr"]).argmax(axis=1)
+                pred = (fit_features(X, model) @ model["w_expr"] + model["b_expr"]).argmax(axis=1)
                 right = int((pred == y_expr).sum())
                 credit = right / max(1, len(y_expr))
                 old_weight = float(meta.get("adapted_weight") or meta.get("weight") or 0.4)
@@ -1001,7 +1014,7 @@ class LayerModelManager:
         with self.lock:
             model = self.models[bucket]
             x = X[0]
-            logits = x @ model["w_expr"] + model["b_expr"]
+            logits = fit_features(np.asarray([x]), model)[0] @ model["w_expr"] + model["b_expr"]
             probs = np.exp(logits - logits.max())
             probs = probs / probs.sum()
             target = int(y_expr[0])
@@ -1010,7 +1023,7 @@ class LayerModelManager:
             grad[target] -= 1.0
             model["w_expr"] -= lr * np.outer(x, grad)
             model["b_expr"] -= lr * grad
-            glogits = x @ model["w_gest"] + model["b_gest"]
+            glogits = fit_features(np.asarray([x]), model)[0] @ model["w_gest"] + model["b_gest"]
             gprobs = np.exp(glogits - glogits.max())
             gprobs = gprobs / gprobs.sum()
             gtarget = int(y_gest[0])
@@ -1151,7 +1164,7 @@ class LayerModelManager:
         if X.shape[0] == 0:
             return None
         model = self.models[bucket]
-        pred = (X @ model["w_expr"] + model["b_expr"]).argmax(axis=1)
+        pred = (fit_features(X, model) @ model["w_expr"] + model["b_expr"]).argmax(axis=1)
         return round(float((pred == y_expr).mean()), 3)
 
     def landscape(self, limit=200, top=6):
@@ -1168,7 +1181,7 @@ class LayerModelManager:
         rng = np.random.default_rng(7)
         for bucket, model in self.models.items():
             meta = self.meta.get(bucket, {})
-            logits = X @ model["w_expr"] + model["b_expr"]
+            logits = fit_features(X, model) @ model["w_expr"] + model["b_expr"]
             logits -= logits.max(axis=1, keepdims=True)
             probs = np.exp(logits)
             probs /= probs.sum(axis=1, keepdims=True)
