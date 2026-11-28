@@ -104,41 +104,14 @@ public class BridgeService extends Service implements SensorEventListener {
         FrameLayout root = new FrameLayout(this);
         root.setBackgroundColor(Color.TRANSPARENT);
 
-        LinearLayout box = new LinearLayout(this);
-        box.setOrientation(LinearLayout.VERTICAL);
-        box.setBackgroundColor(Color.argb(210, 18, 14, 34));
-
-        LinearLayout bar = new LinearLayout(this);
-        bar.setOrientation(LinearLayout.HORIZONTAL);
-        bar.setGravity(Gravity.CENTER_VERTICAL);
-        bar.setPadding(18, 6, 8, 6);
-
-        Button close = new Button(this);
-        close.setText("×");
-        close.setTextSize(14);
-        close.setBackgroundColor(Color.TRANSPARENT);
-        close.setTextColor(Color.WHITE);
-        close.setOnClickListener(v -> { overlayWanted = false; hideOverlay(); });
-
-        Button drag = new Button(this);
-        drag.setText("豆宝");
-        drag.setTextSize(12);
-        drag.setBackgroundColor(Color.TRANSPARENT);
-        drag.setTextColor(Color.rgb(200, 180, 255));
-        drag.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
-
-        bar.addView(drag);
-        bar.addView(close);
-        box.addView(bar);
-
         WebView web = new WebView(this);
+        web.addJavascriptInterface(new OverlayBridge(), "ZhiMingOverlay");
         WebSettings settings = web.getSettings();
         settings.setJavaScriptEnabled(true);
         settings.setDomStorageEnabled(true);
         settings.setMediaPlaybackRequiresUserGesture(false);
         web.setBackgroundColor(Color.TRANSPARENT);
         web.loadUrl("http://127.0.0.1:8100/?overlay=1&t=" + System.currentTimeMillis());
-        box.addView(web, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
 
         WindowManager.LayoutParams params = new WindowManager.LayoutParams(
                 WindowManager.LayoutParams.WRAP_CONTENT,
@@ -150,9 +123,9 @@ public class BridgeService extends Service implements SensorEventListener {
                 PixelFormat.TRANSLUCENT);
         params.gravity = Gravity.TOP | Gravity.START;
         android.util.DisplayMetrics metrics = getResources().getDisplayMetrics();
-        params.x = Math.max(0, metrics.widthPixels - (int) (210 * metrics.density));
-        params.y = Math.max(0, metrics.heightPixels - (int) (340 * metrics.density));
-        params.width = (int) (200 * metrics.density);
+        params.x = Math.max(0, metrics.widthPixels - (int) (190 * metrics.density));
+        params.y = Math.max(0, metrics.heightPixels - (int) (320 * metrics.density));
+        params.width = (int) (180 * metrics.density);
 
         final int[] startX = new int[2];
         final int[] startY = new int[2];
@@ -173,12 +146,44 @@ public class BridgeService extends Service implements SensorEventListener {
             return false;
         });
 
-        root.addView(box, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+        FrameLayout.LayoutParams webParams = new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT);
+        root.addView(web, webParams);
+
+        Button drag = new Button(this);
+        drag.setText("✥");
+        drag.setTextSize(12);
+        drag.setBackgroundColor(Color.argb(90, 0, 0, 0));
+        drag.setTextColor(Color.argb(200, 255, 255, 255));
+        FrameLayout.LayoutParams dragParams = new FrameLayout.LayoutParams(
+                (int) (34 * getResources().getDisplayMetrics().density),
+                (int) (30 * getResources().getDisplayMetrics().density));
+        dragParams.gravity = Gravity.TOP | Gravity.END;
+        root.addView(drag, dragParams);
+
+        Button close = new Button(this);
+        close.setText("×");
+        close.setTextSize(12);
+        close.setBackgroundColor(Color.argb(90, 0, 0, 0));
+        close.setTextColor(Color.argb(200, 255, 255, 255));
+        close.setOnClickListener(v -> { overlayWanted = false; hideOverlay(); });
+        FrameLayout.LayoutParams closeParams = new FrameLayout.LayoutParams(
+                (int) (30 * getResources().getDisplayMetrics().density),
+                (int) (30 * getResources().getDisplayMetrics().density));
+        closeParams.gravity = Gravity.TOP | Gravity.START;
+        root.addView(close, closeParams);
         try {
             overlayManager.addView(root, params);
             overlayView = root;
         } catch (Exception error) {
             post("bridge-error", "悬浮窗失败 " + error.getClass().getSimpleName());
+        }
+    }
+
+    public class OverlayBridge {
+        @android.webkit.JavascriptInterface
+        public void hide() {
+            handler.post(() -> { overlayWanted = false; hideOverlay(); });
         }
     }
 
