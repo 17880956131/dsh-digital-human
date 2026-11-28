@@ -56,6 +56,13 @@ class Mood:
         now = time.time()
         with self.lock:
             minutes = max(0.0, (now - (self.state.get("updatedAt") or now)) / 60)
+            if self.state.get("valence", 0.0) < -0.85 or self.state.get("energy", 1.0) < 0.05:
+                # 极端值复位：历史上威胁误报把维度压死，慢慢回不来
+                self.state["valence"] = max(-0.5, self.state["valence"] * 0.5 + 0.05)
+                self.state["arousal"] = 0.3 + (self.state["arousal"] - 0.3) * 0.5
+                self.state["energy"] = max(0.3, self.state["energy"])
+                self.state["boredom"] = min(0.4, self.state["boredom"] + 0.1)
+                self._save()
             if minutes > 0.5:
                 hour = time.localtime(now).tm_hour
                 self.state["valence"] = 0.1 + (self.state["valence"] - 0.1) * math.exp(-minutes / 180)
