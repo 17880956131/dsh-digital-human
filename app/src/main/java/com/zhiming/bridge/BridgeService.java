@@ -113,11 +113,23 @@ public class BridgeService extends Service implements SensorEventListener {
                 lastCpuTotal = total;
                 lastCpuIdle = idle;
             }
-        } catch (Exception ignored) {
+        } catch (Exception error) {
+            try (java.io.BufferedReader reader = new java.io.BufferedReader(
+                    new java.io.FileReader("/proc/loadavg"))) {
+                String load = reader.readLine();
+                if (load != null) post("cpu", "系统负载 " + load.split("\\s+")[0]);
+            } catch (Exception ignored) {
+                post("bridge-error", "CPU 读取失败 " + error.getClass().getSimpleName());
+            }
         }
         try {
             long rx = TrafficStats.getTotalRxBytes();
             long tx = TrafficStats.getTotalTxBytes();
+            if (rx < 0 || tx < 0) {
+                int uid = android.os.Process.myUid();
+                rx = TrafficStats.getUidRxBytes(uid);
+                tx = TrafficStats.getUidTxBytes(uid);
+            }
             long now = System.currentTimeMillis();
             if (lastNetAt > 0 && now > lastNetAt && rx >= 0 && tx >= 0) {
                 long seconds = Math.max(1, (now - lastNetAt) / 1000);
@@ -125,10 +137,14 @@ public class BridgeService extends Service implements SensorEventListener {
                 long txRate = Math.max(0, (tx - lastTx) / seconds);
                 post("network", "网络 下 " + rxRate / 1024 + " KB/s，上 " + txRate / 1024 + " KB/s");
             }
+            if (rx < 0 || tx < 0) {
+                post("bridge-error", "网络统计不可用");
+            }
             lastRx = rx;
             lastTx = tx;
             lastNetAt = now;
-        } catch (Exception ignored) {
+        } catch (Exception error) {
+            post("bridge-error", "网络读取失败 " + error.getClass().getSimpleName());
         }
         try {
             BatteryManager battery = (BatteryManager) getSystemService(Context.BATTERY_SERVICE);
