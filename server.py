@@ -706,20 +706,45 @@ def _sentiment(text):
 
 
 def predict_reaction(reply):
-    """她说完后，预测用户下一句的倾向。规则版，先跑通闭环。"""
+    """她说完后，预测用户下一句的倾向；优先本地模型，失败退回规则。"""
     text = str(reply or "")
     expect = _sentiment(text)
     confidence = 0.5
+    source = "rule"
     if text.rstrip().endswith(("？", "?")):
         expect = "positive"
         confidence = 0.6
     if any(word in text for word in ("对不起", "抱歉", "难过")):
         expect = "negative"
         confidence = 0.55
+    if local_brain_ok():
+        try:
+            raw = openai_chat("http://127.0.0.1:8181/v1", "", "r1-1.5b",
+                              "我说：" + text + "\n用户听到这句话，下一句更可能是：积极、中性还是消极？只回答一个词。",
+                              [], "zh", system="只输出一个词：积极 / 中性 / 消极。", timeout=60)
+            parsed = parse_reply(raw).get("text") or raw
+            parsed = str(parsed)
+            if "积极" in parsed:
+                expect, source = "positive", "local"
+            elif "消极" in parsed:
+                expect, source = "negative", "local"
+            elif "中性" in parsed:
+                expect, source = "neutral", "local"
+            if source == "local":
+                confidence = 0.65
+        except Exception:  # noqa: BLE001
+            source = "rule"
     item = {"ts": time.time(), "reply": text[:120], "expect": expect,
-            "confidence": confidence, "result": None}
+            "confidence": confidence, "source": source, "result": None}
     _append_jsonl(REACTION_LOG, item)
     return item
+
+
+def async_predict_reaction(reply):
+    try:
+        predict_reaction(reply)
+    except Exception:  # noqa: BLE001
+        pass
 
 
 def score_reaction(text):
@@ -748,9 +773,17 @@ def reaction_stats():
     items = [item for item in _read_jsonl(REACTION_LOG) if item.get("result")]
     total = len(items)
     hits = len([item for item in items if item["result"].get("hit")])
+    by_source = {}
+    for item in items:
+        key = item.get("source") or "rule"
+        stat = by_source.setdefault(key, {"total": 0, "hit": 0})
+        stat["total"] += 1
+        stat["hit"] += 1 if item["result"].get("hit") else 0
+    for stat in by_source.values():
+        stat["accuracy"] = round(stat["hit"] / stat["total"], 3) if stat["total"] else None
     return {"total": total, "hit": hits,
             "accuracy": round(hits / total, 3) if total else None,
-            "recent": items[-8:]}
+            "by_source": by_source, "recent": items[-8:]}
 
 
 def curiosity_predict(entity, guess=None, session="main"):
@@ -2158,7 +2191,8 @@ def orchestrate(payload):
         pass
     log_event("orchestrate", {"source": source, "chars": len(content), "ms": latency})
     try:
-        predict_reaction(parsed.get("text") or "")
+        threading.Thread(target=async_predict_reaction,
+                         args=(parsed.get("text") or "",), daemon=True).start()
     except Exception:  # noqa: BLE001
         pass
     return {"ok": True, "text": parsed.get("text"), "expression": expression,
