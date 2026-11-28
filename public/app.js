@@ -1747,3 +1747,23 @@ async function loadLogs() {
 if ($('log-refresh')) $('log-refresh').addEventListener('click', loadLogs)
 if ($('log-kind')) $('log-kind').addEventListener('change', loadLogs)
 setTimeout(loadLogs, 5000)
+
+// ── 悬浮窗模式：点模型出菜单 ─────────────────
+if (new URLSearchParams(location.search).has('overlay')) {
+  const menu = document.createElement('div')
+  menu.id = 'overlay-menu'
+  const actions = [
+    ['设置', () => { const s = $('settings'); if (s) s.classList.remove('hidden'); menu.classList.remove('open') }],
+    ['说话', () => { const d = $('dock'); if (d) d.style.display = 'flex'; menu.classList.remove('open') }],
+    ['关闭', () => { if (window.ZhiMingOverlay) window.ZhiMingOverlay.hide() }],
+  ]
+  for (const [label, handler] of actions) {
+    const button = document.createElement('button')
+    button.textContent = label
+    button.onclick = (event) => { event.stopPropagation(); handler() }
+    menu.appendChild(button)
+  }
+  document.body.appendChild(menu)
+  const stage = $('stage')
+  if (stage) stage.addEventListener('click', () => menu.classList.toggle('open'))
+}
