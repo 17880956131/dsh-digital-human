@@ -2343,6 +2343,10 @@ def body_say(text, expression=None, source="agent", voice=None):
     except Exception:  # noqa: BLE001
         pass
     try:
+        graph.observe_action(text, final_expression)
+    except Exception:  # noqa: BLE001
+        pass
+    try:
         publish({"type": "body", "kind": "say", "text": text[:160],
                  "expression": final_expression, "gesture": final_gesture})
     except Exception:  # noqa: BLE001

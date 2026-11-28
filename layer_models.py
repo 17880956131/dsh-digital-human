@@ -18,6 +18,8 @@ MIN_LAYER_SAMPLES = 8
 TEXT_DIM = 8
 VOICE_DIM = 3
 VISUAL_DIM = 4
+GRAPH_DIM = 4
+LOG_DIM = 2
 _POSITIVE = ("开心", "喜欢", "谢谢", "好棒", "哈哈", "可爱", "不错", "厉害", "温暖", "陪你")
 _NEGATIVE = ("难过", "累", "烦", "讨厌", "生气", "哭", "压力", "抱歉", "可惜", "遗憾")
 _THREAT = ("删", "滚", "闭嘴", "恨", "威胁", "弄死", "走开")
@@ -27,12 +29,17 @@ _INTIMATE = ("想你", "抱", "亲", "爱你", "陪我")
 def feature_schema(dim):
     dim = int(dim)
     features = ["state"]
-    if dim >= FEATURE_DIM + TEXT_DIM:
+    base = FEATURE_DIM
+    if dim >= base + TEXT_DIM:
         features.append("text")
-    if dim >= FEATURE_DIM + TEXT_DIM + VOICE_DIM:
+    if dim >= base + TEXT_DIM + VOICE_DIM:
         features.append("voice")
-    if dim >= FEATURE_DIM + TEXT_DIM + VOICE_DIM + VISUAL_DIM:
+    if dim >= base + TEXT_DIM + VOICE_DIM + VISUAL_DIM:
         features.append("vision")
+    if dim >= base + TEXT_DIM + VOICE_DIM + VISUAL_DIM + GRAPH_DIM:
+        features.append("graph")
+    if dim >= base + TEXT_DIM + VOICE_DIM + VISUAL_DIM + GRAPH_DIM + LOG_DIM:
+        features.append("log")
     return {"dims": dim, "features": features, "era": "E%d" % dim}
 
 
@@ -192,6 +199,72 @@ def _softmax_train(X, y, classes, epochs=200, lr=0.3, l2=1e-3, sample_weight=Non
     return w, b, float((pred == y).mean()) if n else 0.0
 
 
+_LOG_CACHE = {"ts": 0.0, "values": (0.0, 0.0)}
+
+
+def _log_features_cache():
+    """最近一小时事件密度与威胁密度（日志统计特征）。"""
+    now = time.time()
+    if now - _LOG_CACHE["ts"] < 60:
+        return _LOG_CACHE["values"]
+    events = []
+    try:
+        path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "server-8100.log")
+        with open(path, "r", encoding="utf-8", errors="replace") as handle:
+            for line in handle.readlines()[-600:]:
+                try:
+                    entry = json.loads(line)
+                except ValueError:
+                    continue
+                events.append(entry)
+    except OSError:
+        pass
+    recent = []
+    for entry in events:
+        try:
+            ts = time.mktime(time.strptime(str(entry.get("t") or ""), "%Y-%m-%d %H:%M:%S"))
+        except (ValueError, TypeError):
+            continue
+        if now - ts <= 3600:
+            recent.append(entry)
+    threats = len([e for e in recent if "threat" in str(e.get("event")) or "threat" in str(e.get("detail"))])
+    values = (min(1.0, len(recent) / 60.0), min(1.0, threats / 5.0))
+    _LOG_CACHE.update({"ts": now, "values": values})
+    return values
+
+
+def _graph_features(text, cache):
+    """图谱熟悉度：实体命中数、覆盖度、关系深度。"""
+    import memory_graph as _graph_module
+    text = str(text or "")
+    entities = _graph_module.extract_entities(text)
+    if not entities:
+        return [0.0, 0.0, 0.0, 0.0]
+    mentions = 0
+    found = 0
+    edges = 0
+    for entity in entities[:6]:
+        if entity in cache:
+            item = cache[entity]
+        else:
+            try:
+                rows = _graph_module.graph.conn.execute(
+                    "SELECT COALESCE(SUM(mentions),0) FROM nodes WHERE name = ?", (entity,)).fetchone()
+                edge_count = _graph_module.graph.conn.execute(
+                    "SELECT COUNT(*) FROM edges WHERE layer IN (SELECT layer FROM nodes WHERE name = ?)",
+                    (entity,)).fetchone()
+                item = (int(rows[0] or 0), int(edge_count[0] or 0))
+            except Exception:  # noqa: BLE001
+                item = (0, 0)
+            cache[entity] = item
+        if item[0] > 0:
+            found += 1
+        mentions += item[0]
+        edges += item[1]
+    coverage = found / max(1, len(entities))
+    return [min(1.0, mentions / 20.0), coverage, min(1.0, edges / 40.0), min(1.0, len(entities) / 5.0)]
+
+
 class LayerModelManager:
     def __init__(self, trajectory_db, layers_dir):
         self.trajectory_db = trajectory_db
@@ -246,6 +319,8 @@ class LayerModelManager:
     @staticmethod
     def _features(rows):
         X, y_expr, y_gest, weights = [], [], [], []
+        graph_cache = {}
+        log_stats = _log_features_cache()
         for row in rows:
             ts, expression, gesture, speaking, mood, params_json, next_expr, next_gest = row[:8]
             quality = None
@@ -261,8 +336,10 @@ class LayerModelManager:
             except ValueError:
                 params = {}
             row_text = row[10] if len(row) > 10 and isinstance(row[10], str) else ""
+            graph_vec = _graph_features(row_text, graph_cache)
             X.append(list(encode(expression, gesture, bool(speaking), params, mood))
-                     + text_features(row_text) + voice_features(params) + vision_features(params))
+                     + text_features(row_text) + voice_features(params) + vision_features(params)
+                     + graph_vec + list(log_stats))
             y_expr.append(EXPRESSIONS.index(next_expr) if next_expr in EXPRESSIONS else 0)
             y_gest.append(GESTURES.index(next_gest) if next_gest in GESTURES else 0)
             weight = max(0.15, float(quality)) if isinstance(quality, (int, float)) else 1.0

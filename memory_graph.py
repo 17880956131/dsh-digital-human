@@ -140,6 +140,24 @@ class MemoryGraph:
                               (src, dst, relation, layer, weight, time.time()))
         self.conn.commit()
 
+    def observe_action(self, text, action):
+        """权重做出反应后，把"哪个实体 → 什么反应"写进图谱。"""
+        action = str(action or "").strip()
+        if not action:
+            return
+        entities = extract_entities(text)
+        if not entities:
+            return
+        layer = self._day(time.time())
+        try:
+            with self.lock:
+                action_id = self._node("反应:" + action[:12], layer=layer)
+                for entity in entities[:5]:
+                    entity_id = self._node(entity, layer=layer)
+                    self._edge(entity_id, action_id, "反应", 1.0, layer)
+        except Exception:  # noqa: BLE001
+            pass
+
     def clear(self):
         with self.lock:
             self.conn.execute("DELETE FROM edges")
