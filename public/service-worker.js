@@ -1,4 +1,4 @@
-const CACHE = 'zhiming-stage-v26'
+const CACHE = 'zhiming-stage-v27'
 const SHELL = [
   '/', '/index.html', '/app.js', '/manifest.webmanifest',
   '/icons/icon-192.png', '/icons/icon-512.png',

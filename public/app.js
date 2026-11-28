@@ -1764,6 +1764,28 @@ if (new URLSearchParams(location.search).has('overlay')) {
     menu.appendChild(button)
   }
   document.body.appendChild(menu)
-  const stage = $('stage')
-  if (stage) stage.addEventListener('click', () => menu.classList.toggle('open'))
+  // 拖人物本身：按下移动超过 4px 就当拖动，否则算点击
+  let overlayDrag = null
+  document.addEventListener('pointerdown', (event) => {
+    if (event.target.closest('#overlay-menu') || event.target.closest('#settings')) return
+    overlayDrag = { x: event.clientX, y: event.clientY, moved: 0 }
+  }, true)
+  document.addEventListener('pointermove', (event) => {
+    if (!overlayDrag) return
+    const dx = event.clientX - overlayDrag.x
+    const dy = event.clientY - overlayDrag.y
+    overlayDrag.moved += Math.abs(dx) + Math.abs(dy)
+    if (overlayDrag.moved > 4) {
+      overlayDrag.x = event.clientX
+      overlayDrag.y = event.clientY
+      if (window.ZhiMingOverlay) window.ZhiMingOverlay.dragBy(dx, dy)
+    }
+    event.preventDefault()
+  }, { passive: false, capture: true })
+  document.addEventListener('pointerup', () => {
+    if (!overlayDrag) return
+    const moved = overlayDrag.moved
+    overlayDrag = null
+    if (moved <= 4) menu.classList.toggle('open')
+  }, true)
 }
