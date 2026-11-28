@@ -347,6 +347,7 @@ async function setupModel() {
   model.on('pointerdown', () => reactToTap())
 
   window.addEventListener('pointermove', (event) => {
+    if (window.__overlayDragging) return
     pointerX = (event.clientX / window.innerWidth) * 2 - 1
     pointerY = (event.clientY / window.innerHeight) * 2 - 1
   })
@@ -1768,17 +1769,21 @@ if (new URLSearchParams(location.search).has('overlay')) {
   let overlayDrag = null
   document.addEventListener('pointerdown', (event) => {
     if (event.target.closest('#overlay-menu') || event.target.closest('#settings')) return
-    overlayDrag = { x: event.clientX, y: event.clientY, moved: 0 }
+    window.__overlayDragging = false
+    overlayDrag = { x: event.screenX, y: event.screenY, moved: 0 }
   }, true)
   document.addEventListener('pointermove', (event) => {
     if (!overlayDrag) return
-    const dx = event.clientX - overlayDrag.x
-    const dy = event.clientY - overlayDrag.y
+    const dx = event.screenX - overlayDrag.x
+    const dy = event.screenY - overlayDrag.y
     overlayDrag.moved += Math.abs(dx) + Math.abs(dy)
     if (overlayDrag.moved > 4) {
-      overlayDrag.x = event.clientX
-      overlayDrag.y = event.clientY
-      if (window.ZhiMingOverlay) window.ZhiMingOverlay.dragBy(dx, dy)
+      window.__overlayDragging = true
+      overlayDrag.x = event.screenX
+      overlayDrag.y = event.screenY
+      if ((Math.abs(dx) >= 1 || Math.abs(dy) >= 1) && window.ZhiMingOverlay) {
+        window.ZhiMingOverlay.dragBy(dx, dy)
+      }
     }
     event.preventDefault()
   }, { passive: false, capture: true })
@@ -1786,6 +1791,8 @@ if (new URLSearchParams(location.search).has('overlay')) {
     if (!overlayDrag) return
     const moved = overlayDrag.moved
     overlayDrag = null
+    window.__overlayDragging = false
+    const px = 0
     if (moved <= 4) menu.classList.toggle('open')
   }, true)
 }
