@@ -55,6 +55,10 @@ public class BridgeService extends Service implements SensorEventListener {
     public static final String ACTION_SHOW_OVERLAY = "com.zhiming.bridge.SHOW_OVERLAY";
     public static final String ACTION_HIDE_OVERLAY = "com.zhiming.bridge.HIDE_OVERLAY";
     private static boolean overlayWanted = false;
+    private WindowManager.LayoutParams overlayParams = null;
+    private float walkSpeed = 1.2f;
+    private float walkDir = 1f;
+    private long walkPausedUntil = 0;
 
     private final Runnable tick = new Runnable() {
         @Override public void run() {
@@ -145,6 +149,7 @@ public class BridgeService extends Service implements SensorEventListener {
         final int[] startY = new int[2];
         drag.setOnTouchListener((v, event) -> {
             if (event.getAction() == MotionEvent.ACTION_DOWN) {
+                walkPausedUntil = System.currentTimeMillis() + 4000;
                 startX[0] = params.x;
                 startY[0] = params.y;
                 startX[1] = (int) event.getRawX();
@@ -173,9 +178,12 @@ public class BridgeService extends Service implements SensorEventListener {
                 (int) (30 * getResources().getDisplayMetrics().density));
         closeParams.gravity = Gravity.TOP | Gravity.START;
         root.addView(close, closeParams);
+        overlayParams = params;
+        walkPausedUntil = 0;
         try {
             overlayManager.addView(root, params);
             overlayView = root;
+            startWalker();
         } catch (Exception error) {
             post("bridge-error", "悬浮窗失败 " + error.getClass().getSimpleName());
         }
@@ -186,6 +194,38 @@ public class BridgeService extends Service implements SensorEventListener {
         public void hide() {
             handler.post(() -> { overlayWanted = false; hideOverlay(); });
         }
+
+        @android.webkit.JavascriptInterface
+        public void setExpression(String expression) {
+            float speed;
+            switch (expression == null ? "" : expression) {
+                case "happy": speed = 2.4f; break;
+                case "surprised": speed = 1.9f; break;
+                case "angry": speed = 2.0f; break;
+                case "sad": speed = 0.5f; break;
+                case "shy": speed = 0.25f; break;
+                default: speed = 1.2f;
+            }
+            handler.post(() -> walkSpeed = speed);
+        }
+    }
+
+    private void startWalker() {
+        handler.postDelayed(new Runnable() {
+            @Override public void run() {
+                if (overlayView == null || overlayParams == null) return;
+                boolean paused = System.currentTimeMillis() < walkPausedUntil;
+                if (!paused && walkSpeed > 0.05f) {
+                    android.util.DisplayMetrics metrics = getResources().getDisplayMetrics();
+                    int maxX = metrics.widthPixels - (int) (180 * metrics.density);
+                    overlayParams.x += (int) (walkDir * walkSpeed);
+                    if (overlayParams.x >= maxX) { overlayParams.x = maxX; walkDir = -1f; }
+                    if (overlayParams.x <= 0) { overlayParams.x = 0; walkDir = 1f; }
+                    try { overlayManager.updateViewLayout(overlayView, overlayParams); } catch (Exception ignored) {}
+                }
+                handler.postDelayed(this, 50);
+            }
+        }, 50);
     }
 
     private void hideOverlay() {
@@ -193,6 +233,7 @@ public class BridgeService extends Service implements SensorEventListener {
             try { overlayManager.removeView(overlayView); } catch (Exception ignored) {}
         }
         overlayView = null;
+        overlayParams = null;
     }
 
     @Override public void onDestroy() {
