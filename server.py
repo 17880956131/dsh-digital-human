@@ -660,6 +660,7 @@ def auto_train_cycle():
     return {"ok": True, "actions": actions, "state": state}
 CURIOSITY = DATA / "curiosity.jsonl"
 PREDICTIONS = DATA / "predictions.jsonl"
+REACTION_LOG = DATA / "reaction_predictions.jsonl"
 CORRECTIONS = DATA / "corrections.jsonl"
 HALLUCINATIONS = DATA / "hallucinations.jsonl"
 
@@ -687,6 +688,69 @@ def _append_jsonl(path, item):
             handle.write(json.dumps(item, ensure_ascii=False) + "\n")
     except OSError:
         pass
+
+
+POSITIVE_WORDS = ("喜欢", "开心", "谢谢", "好棒", "哈哈", "可爱", "对", "是", "好", "嗯", "要")
+NEGATIVE_WORDS = ("不", "没", "烦", "别", "滚", "傻", "讨厌", "难过", "生气", "错", "不行")
+
+
+def _sentiment(text):
+    text = str(text or "")
+    positive = sum(1 for word in POSITIVE_WORDS if word in text)
+    negative = sum(1 for word in NEGATIVE_WORDS if word in text)
+    if positive > negative:
+        return "positive"
+    if negative > positive:
+        return "negative"
+    return "neutral"
+
+
+def predict_reaction(reply):
+    """她说完后，预测用户下一句的倾向。规则版，先跑通闭环。"""
+    text = str(reply or "")
+    expect = _sentiment(text)
+    confidence = 0.5
+    if text.rstrip().endswith(("？", "?")):
+        expect = "positive"
+        confidence = 0.6
+    if any(word in text for word in ("对不起", "抱歉", "难过")):
+        expect = "negative"
+        confidence = 0.55
+    item = {"ts": time.time(), "reply": text[:120], "expect": expect,
+            "confidence": confidence, "result": None}
+    _append_jsonl(REACTION_LOG, item)
+    return item
+
+
+def score_reaction(text):
+    """用户下一句来了：核对上一次预测。"""
+    items = _read_jsonl(REACTION_LOG)
+    pending = [item for item in items if item.get("result") is None]
+    if not pending:
+        return None
+    actual = _sentiment(text)
+    item = pending[-1]
+    hit = actual == item.get("expect")
+    item["result"] = {"actual": actual, "hit": hit,
+                      "reward": 1.0 if hit else (-1.0 if actual != "neutral" else 0.0),
+                      "scored_at": time.strftime("%Y-%m-%d %H:%M:%S")}
+    try:
+        lines = [json.dumps(entry, ensure_ascii=False) for entry in items]
+        with open(REACTION_LOG, "w", encoding="utf-8") as handle:
+            handle.write("\n".join(lines) + ("\n" if lines else ""))
+    except OSError:
+        pass
+    log_event("reaction-scored", {"expect": item.get("expect"), "actual": actual, "hit": hit})
+    return item
+
+
+def reaction_stats():
+    items = [item for item in _read_jsonl(REACTION_LOG) if item.get("result")]
+    total = len(items)
+    hits = len([item for item in items if item["result"].get("hit")])
+    return {"total": total, "hit": hits,
+            "accuracy": round(hits / total, 3) if total else None,
+            "recent": items[-8:]}
 
 
 def curiosity_predict(entity, guess=None, session="main"):
@@ -1963,6 +2027,10 @@ def orchestrate(payload):
     if lang not in ("zh", "ja", "en"):
         lang = "zh"
     content = str(payload.get("content") or payload.get("message") or "").strip()
+    try:
+        score_reaction(content)
+    except Exception:  # noqa: BLE001
+        pass
     audio = payload.get("audio_base64") or payload.get("audio")
     if audio and not content:
         audio_result = multimodal_ingest_audio(audio, lang, "orchestrate")
@@ -2089,6 +2157,10 @@ def orchestrate(payload):
     except Exception:  # noqa: BLE001
         pass
     log_event("orchestrate", {"source": source, "chars": len(content), "ms": latency})
+    try:
+        predict_reaction(parsed.get("text") or "")
+    except Exception:  # noqa: BLE001
+        pass
     return {"ok": True, "text": parsed.get("text"), "expression": expression,
             "gesture": gesture, "mood": mood.snapshot(), "source": source,
             "latency_ms": latency, "memory_written": memory_written,
@@ -5260,6 +5332,8 @@ class Handler(BaseHTTPRequestHandler):
                      "layers": section.get("layers"), "states": section.get("states"),
                      "gradient_max": max((item["gradient"] for item in section.get("gradient") or []), default=None)}
             return self._send(200, stats)
+        if path == "/api/reaction/stats":
+            return self._send(200, reaction_stats())
         if path == "/api/hallucination/stats":
             return self._send(200, hallucination_stats())
         if path == "/api/curiosity/predictions":
