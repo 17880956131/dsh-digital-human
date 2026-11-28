@@ -137,21 +137,22 @@ public class BridgeService extends Service implements SensorEventListener {
         settings.setDomStorageEnabled(true);
         settings.setMediaPlaybackRequiresUserGesture(false);
         web.setBackgroundColor(Color.TRANSPARENT);
-        web.loadUrl("http://127.0.0.1:8100/?overlay=1");
+        web.loadUrl("http://127.0.0.1:8100/?overlay=1&t=" + System.currentTimeMillis());
         box.addView(web, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
 
         WindowManager.LayoutParams params = new WindowManager.LayoutParams(
                 WindowManager.LayoutParams.WRAP_CONTENT,
-                (int) (360 * getResources().getDisplayMetrics().density),
+                (int) (300 * getResources().getDisplayMetrics().density),
                 Build.VERSION.SDK_INT >= 26
                         ? WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
                         : WindowManager.LayoutParams.TYPE_PHONE,
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
                 PixelFormat.TRANSLUCENT);
         params.gravity = Gravity.TOP | Gravity.START;
-        params.x = 24;
-        params.y = 260;
-        params.width = (int) (240 * getResources().getDisplayMetrics().density);
+        android.util.DisplayMetrics metrics = getResources().getDisplayMetrics();
+        params.x = Math.max(0, metrics.widthPixels - (int) (210 * metrics.density));
+        params.y = Math.max(0, metrics.heightPixels - (int) (340 * metrics.density));
+        params.width = (int) (200 * metrics.density);
 
         final int[] startX = new int[2];
         final int[] startY = new int[2];
