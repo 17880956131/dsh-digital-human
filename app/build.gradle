@@ -7,10 +7,22 @@ android {
         applicationId "com.zhiming.bridge"
         minSdk 26
         targetSdk 34
-        versionCode 1
-        versionName "1.0"
+        versionCode 2
+        versionName "1.1"
     }
-    buildTypes { release { minifyEnabled false } }
+    signingConfigs {
+        stable {
+            def ksPath = System.getenv("KEYSTORE_PATH") ?: "${rootDir}/debug.keystore"
+            storeFile file(ksPath)
+            storePassword System.getenv("KEYSTORE_PASS") ?: "zhimingbridge"
+            keyAlias "bridge"
+            keyPassword System.getenv("KEYSTORE_PASS") ?: "zhimingbridge"
+        }
+    }
+    buildTypes {
+        debug { signingConfig signingConfigs.stable }
+        release { minifyEnabled false; signingConfig signingConfigs.stable }
+    }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17

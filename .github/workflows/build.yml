@@ -12,6 +12,11 @@ jobs:
       - uses: gradle/actions/setup-gradle@v3
         with:
           gradle-version: '8.5'
+      - name: Prepare keystore
+        run: |
+          echo "${{ secrets.BRIDGE_KEYSTORE_B64 }}" | base64 -d > /tmp/bridge.keystore
+          echo "KEYSTORE_PATH=/tmp/bridge.keystore" >> "$GITHUB_ENV"
+          echo "KEYSTORE_PASS=${{ secrets.BRIDGE_KEYSTORE_PASS }}" >> "$GITHUB_ENV"
       - run: gradle :app:assembleDebug --no-daemon
       - uses: actions/upload-artifact@v4
         with:
