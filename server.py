@@ -482,8 +482,10 @@ def appraise_text(text):
     except Exception:  # noqa: BLE001
         prob = None
     if prob is not None:
-        learned = prob if prob >= 0.72 else 0.0
-        if learned > float(appraisal.get("threat") or 0):
+        # 分类器误报严重：只有词表已判定威胁、且分类器非常确信时才采纳
+        lexicon_threat = float(appraisal.get("threat") or 0)
+        learned = prob if (prob >= 0.85 and lexicon_threat > 0) else 0.0
+        if learned > lexicon_threat:
             appraisal["threat"] = round(learned, 3)
             appraisal["source"] = "learned"
             appraisal["category"] = "威胁（语义模型）" if learned >= 0.5 else appraisal.get("category")
@@ -6248,7 +6250,7 @@ class Handler(BaseHTTPRequestHandler):
                 except Exception:  # noqa: BLE001
                     pass
                 try:
-                    appraisal = appraise_text(caption_for_memory)
+                    appraisal = affect.appraise(caption_for_memory)
                     affect.update(appraisal, caption_for_memory)
                     mood.apply("image", caption_for_memory)
                     presence_now = dict(_presence) if isinstance(_presence, dict) else {}
