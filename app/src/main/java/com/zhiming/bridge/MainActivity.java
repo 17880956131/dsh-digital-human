@@ -47,6 +47,35 @@ public class MainActivity extends Activity {
         });
         layout.addView(start);
 
+        Button overlayPermission = new Button(this);
+        overlayPermission.setText("4. 授权悬浮窗（显示豆宝）");
+        overlayPermission.setOnClickListener(v -> {
+            Intent intent = new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                    android.net.Uri.parse("package:" + getPackageName()));
+            startActivity(intent);
+        });
+        layout.addView(overlayPermission);
+
+        Button showOverlay = new Button(this);
+        showOverlay.setText("5. 显示豆宝悬浮窗");
+        showOverlay.setOnClickListener(v -> {
+            Intent intent = new Intent(this, BridgeService.class);
+            intent.setAction(BridgeService.ACTION_SHOW_OVERLAY);
+            startForegroundService(intent);
+            status.setText("悬浮窗已请求，若失败请先授权悬浮窗");
+        });
+        layout.addView(showOverlay);
+
+        Button hideOverlay = new Button(this);
+        hideOverlay.setText("隐藏悬浮窗");
+        hideOverlay.setOnClickListener(v -> {
+            Intent intent = new Intent(this, BridgeService.class);
+            intent.setAction(BridgeService.ACTION_HIDE_OVERLAY);
+            startForegroundService(intent);
+            status.setText("悬浮窗已隐藏");
+        });
+        layout.addView(hideOverlay);
+
         Button stop = new Button(this);
         stop.setText("停止桥接");
         stop.setOnClickListener(v -> {

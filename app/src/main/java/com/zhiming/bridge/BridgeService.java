@@ -12,12 +12,23 @@ import android.hardware.Sensor;
 import android.hardware.SensorEvent;
 import android.hardware.SensorEventListener;
 import android.hardware.SensorManager;
+import android.graphics.Color;
+import android.graphics.PixelFormat;
 import android.net.TrafficStats;
 import android.os.BatteryManager;
 import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
 import android.provider.Settings;
+import android.view.Gravity;
+import android.view.MotionEvent;
+import android.view.View;
+import android.view.WindowManager;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import android.widget.Button;
+import android.widget.FrameLayout;
+import android.widget.LinearLayout;
 
 import org.json.JSONObject;
 
@@ -38,6 +49,11 @@ public class BridgeService extends Service implements SensorEventListener {
     private long lastRx = 0;
     private long lastTx = 0;
     private long lastNetAt = 0;
+    private WindowManager overlayManager = null;
+    private View overlayView = null;
+    public static final String ACTION_SHOW_OVERLAY = "com.zhiming.bridge.SHOW_OVERLAY";
+    public static final String ACTION_HIDE_OVERLAY = "com.zhiming.bridge.HIDE_OVERLAY";
+    private static boolean overlayWanted = false;
 
     private final Runnable tick = new Runnable() {
         @Override public void run() {
@@ -66,10 +82,113 @@ public class BridgeService extends Service implements SensorEventListener {
     @Override public int onStartCommand(Intent intent, int flags, int startId) {
         handler.removeCallbacks(tick);
         handler.post(tick);
+        if (intent != null && ACTION_SHOW_OVERLAY.equals(intent.getAction())) {
+            overlayWanted = true;
+            showOverlay();
+        } else if (intent != null && ACTION_HIDE_OVERLAY.equals(intent.getAction())) {
+            overlayWanted = false;
+            hideOverlay();
+        }
         return START_STICKY;
     }
 
+    private void showOverlay() {
+        if (overlayView != null) return;
+        if (!Settings.canDrawOverlays(this)) {
+            post("bridge-error", "没有悬浮窗权限");
+            return;
+        }
+        overlayManager = (WindowManager) getSystemService(Context.WINDOW_SERVICE);
+        if (overlayManager == null) return;
+        FrameLayout root = new FrameLayout(this);
+        root.setBackgroundColor(Color.TRANSPARENT);
+
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setBackgroundColor(Color.argb(210, 18, 14, 34));
+
+        LinearLayout bar = new LinearLayout(this);
+        bar.setOrientation(LinearLayout.HORIZONTAL);
+        bar.setGravity(Gravity.CENTER_VERTICAL);
+        bar.setPadding(18, 6, 8, 6);
+
+        Button close = new Button(this);
+        close.setText("×");
+        close.setTextSize(14);
+        close.setBackgroundColor(Color.TRANSPARENT);
+        close.setTextColor(Color.WHITE);
+        close.setOnClickListener(v -> { overlayWanted = false; hideOverlay(); });
+
+        Button drag = new Button(this);
+        drag.setText("豆宝");
+        drag.setTextSize(12);
+        drag.setBackgroundColor(Color.TRANSPARENT);
+        drag.setTextColor(Color.rgb(200, 180, 255));
+        drag.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+
+        bar.addView(drag);
+        bar.addView(close);
+        box.addView(bar);
+
+        WebView web = new WebView(this);
+        WebSettings settings = web.getSettings();
+        settings.setJavaScriptEnabled(true);
+        settings.setDomStorageEnabled(true);
+        settings.setMediaPlaybackRequiresUserGesture(false);
+        web.setBackgroundColor(Color.TRANSPARENT);
+        web.loadUrl("http://127.0.0.1:8100/?overlay=1");
+        box.addView(web, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
+
+        WindowManager.LayoutParams params = new WindowManager.LayoutParams(
+                WindowManager.LayoutParams.WRAP_CONTENT,
+                (int) (360 * getResources().getDisplayMetrics().density),
+                Build.VERSION.SDK_INT >= 26
+                        ? WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+                        : WindowManager.LayoutParams.TYPE_PHONE,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
+                PixelFormat.TRANSLUCENT);
+        params.gravity = Gravity.TOP | Gravity.START;
+        params.x = 24;
+        params.y = 260;
+        params.width = (int) (240 * getResources().getDisplayMetrics().density);
+
+        final int[] startX = new int[2];
+        final int[] startY = new int[2];
+        drag.setOnTouchListener((v, event) -> {
+            if (event.getAction() == MotionEvent.ACTION_DOWN) {
+                startX[0] = params.x;
+                startY[0] = params.y;
+                startX[1] = (int) event.getRawX();
+                startY[1] = (int) event.getRawY();
+                return true;
+            }
+            if (event.getAction() == MotionEvent.ACTION_MOVE) {
+                params.x = startX[0] + (int) event.getRawX() - startX[1];
+                params.y = startY[0] + (int) event.getRawY() - startY[1];
+                try { overlayManager.updateViewLayout(root, params); } catch (Exception ignored) {}
+                return true;
+            }
+            return false;
+        });
+
+        root.addView(box, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+        try {
+            overlayManager.addView(root, params);
+            overlayView = root;
+        } catch (Exception error) {
+            post("bridge-error", "悬浮窗失败 " + error.getClass().getSimpleName());
+        }
+    }
+
+    private void hideOverlay() {
+        if (overlayView != null && overlayManager != null) {
+            try { overlayManager.removeView(overlayView); } catch (Exception ignored) {}
+        }
+        overlayView = null;
+    }
+
     @Override public void onDestroy() {
+        hideOverlay();
         handler.removeCallbacks(tick);
         if (sensorManager != null) sensorManager.unregisterListener(this);
         super.onDestroy();
