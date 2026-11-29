@@ -39,6 +39,10 @@ def clean_entity(entity):
         return None
     if chinese < 2 and not re.fullmatch(r"[A-Za-z0-9\-]{2,12}", value):
         return None
+    if value.lower() in {"gif", "png", "jpg", "jpeg", "webp", "mp3", "mp4", "wav", "json",
+                         "yaml", "yml", "md", "txt", "gguf", "onnx", "safetensors", "html",
+                         "css", "js", "py", "sh", "url", "http", "https"}:
+        return None
     if value in STOP_WORDS or value in {"所以", "但是", "然后", "就是", "这个", "那个"}:
         return None
     if value.endswith(("：", ":", "说", "的")):
