@@ -267,6 +267,13 @@ function 洗成口语(文本, 上限) {
   t = t.replace(/(\*\*|__)(.*?)\1/g, '$2').replace(/(\*|_)(.*?)\1/g, '$2')
   // 多空白归一
   t = t.replace(/\s+/g, ' ').trim()
+  // 2026-12-04 修：同一段被拼了两遍（assistant/message 里 final + partial 都进了正文）时折回一遍
+  if (t.length >= 12 && t.length % 2 === 0) {
+    const 半 = t.slice(0, t.length / 2)
+    if (半 === t.slice(t.length / 2)) t = 半
+  }
+  // 连续重复的整句也只留一遍（"嗯，我在呢。嗯，我在呢。"）
+  t = t.replace(/(.{8,}?)(?:\s*\1)+/g, '$1').trim()
   if (!t) return ''
   if (t.length <= 上限) return t
   // 截到上限附近最后一个句末标点，读起来不至于断在半句
