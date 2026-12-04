@@ -399,9 +399,19 @@ export function apply(ctx, rawConfig) {
     }
     try {
   try {
-    ctx.on('session/event', (会话, 事件) => {
+    // Cordis 4：会话事件是根作用域（插件作用域上的 ctx 收不到），body-fish 也是这么挂的
+    const 根ctx = ctx[Symbol.for('cordis.root')] ?? ctx
+    根ctx.on('session/event', (会话, 事件) => {
       if (配置.answer && 配置.answer.enabled === false) return
-      if (String(事件?.type ?? '') !== 'assistant/message') return
+      const 类型 = String(事件?.type ?? '')
+      if (!/^assistant\//.test(类型)) {
+        // 首次见到的事件类型记一行，出问题时能直接看出钩子收没收到东西
+        try {
+          const 见过 = (运行态.答案见过 ??= new Set())
+          if (!见过.has(类型) && 见过.size < 40) { 见过.add(类型); 日志('答案钩子见到事件：' + 类型) }
+        } catch { /* 忽略 */ }
+        return
+      }
       const 文 = 抠正文(事件)
       if (文 === '') return
       const 会话id = 会话?.id ?? 会话?.sessionId ?? ''
