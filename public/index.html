@@ -9,7 +9,8 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="apple-touch-icon" href="/icons/icon-192.png">
-<title>数字人舞台 · DSH 的身体</title>
+<script>window.__DEFAULT_MODEL='models/DeepSeek-chan/\u5927\u80a5\u9c7c.model3.json'</script>
+  <title>数字人舞台 · DSH 的身体</title>
 <style>
   :root { color-scheme: dark; }
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
@@ -220,8 +221,13 @@ if (new URLSearchParams(location.search).has('overlay')) {
 <script src="./lib/cubism4core.min.js" onerror="__stageFail('cubism4-core')"></script>
 <script>
   (function () {
-    var runtime = new URLSearchParams(location.search).get('runtime')
-      || localStorage.getItem('stage.runtime') || 'cubism2'
+  // 2026-12-04：按模型后缀自动选 Live2D 运行时（.model3.json → Cubism 4，.model.json → Cubism 2），
+  // 否则换上第三方 Cubism 4 模型会报 "Unknown settings format."。显式 ?runtime= 仍优先。
+  var __qs = new URLSearchParams(location.search)
+  var __defaultModel = window.__DEFAULT_MODEL || 'models/DeepSeek-chan/\u5927\u80a5\u9c7c.model3.json'
+  var __model = __qs.get('model') || localStorage.getItem('stage.model') || __defaultModel
+  var __guess = /\.model3\.json($|\?)/.test(__model) ? 'cubism4' : 'cubism2'
+  var runtime = __qs.get('runtime') || (__qs.get('model') ? __guess : (localStorage.getItem('stage.runtime') || __guess))
     var s = document.createElement('script')
     s.src = './lib/' + runtime + '.min.js'
     s.onerror = function () { window.__stageFail(runtime) }

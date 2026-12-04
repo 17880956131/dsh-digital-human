@@ -357,9 +357,11 @@ function loadExpressionList(settings) {
 }
 
 async function setupModel() {
+  // 默认形象：DeepSeek-chan「大肥鱼」（第三方模型，按作者授权从官方 Release 下载，不入库）
+  const 默认模型 = window.__DEFAULT_MODEL || 'models/DeepSeek-chan/大肥鱼.model3.json'
   const modelPath = new URLSearchParams(location.search).get('model')
     || localStorage.getItem('stage.model')
-    || 'models/hibiki/hibiki.model.json'
+    || 默认模型
   modelBase = new URL('.', new URL(modelPath, location.href)).href
   // 模型动作可能自带语音（这个示例模型带的是日语音效），会和我们的中文 TTS 叠在一起，关掉
   if (PIXI.live2d && PIXI.live2d.config) PIXI.live2d.config.sound = false

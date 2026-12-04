@@ -27,3 +27,6 @@ logs/
 
 # 本地补丁素材（由 tools/build-fishsoul-assets.mjs 从已安装版本生成，不入库）
 plugins/dsh-feiyu-pack/assets/
+
+# 第三方 Live2D 模型（48MB，按 DeepSeek-chan 授权从官方 Release 下载，不入库）
+public/models/
