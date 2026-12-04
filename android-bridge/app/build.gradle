@@ -1,0 +1,34 @@
+plugins { id 'com.android.application' }
+
+android {
+    namespace 'com.zhiming.bridge'
+    compileSdk 34
+    defaultConfig {
+        applicationId "com.zhiming.bridge"
+        minSdk 26
+        targetSdk 34
+        versionCode 5
+        versionName "1.4"
+    }
+    signingConfigs {
+        stable {
+            def ksPath = System.getenv("KEYSTORE_PATH") ?: "${rootDir}/debug.keystore"
+            storeFile file(ksPath)
+            storePassword System.getenv("KEYSTORE_PASS") ?: "zhimingbridge"
+            keyAlias "bridge"
+            keyPassword System.getenv("KEYSTORE_PASS") ?: "zhimingbridge"
+        }
+    }
+    buildTypes {
+        debug { signingConfig signingConfigs.stable }
+        release { minifyEnabled false; signingConfig signingConfigs.stable }
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+dependencies {
+    implementation 'androidx.appcompat:appcompat:1.6.1'
+}
