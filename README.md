@@ -239,3 +239,20 @@ digital-human/
 原 dsh-feiyu-suite（DSH 接线 + Live2D 舞台）已并入本仓库：plugins/ 放 DSH 插件、stage/ 放舞台后端、tools/ 放启动脚本。桌面端（Windows：DSH + 舞台）与手机端（android-bridge/）共用同一个大脑和同一份记忆中枢。
 
 详见 docs/feiyu-suite.md。
+
+## 抖音命令行（tools/douyin-cli.mjs）
+
+复用已安装的 `dsh-fish-soul`，不再重复实现一遍浏览器自动化。
+
+```bash
+node tools/douyin-cli.mjs status                 # 登录态（只读 cookie，不连浏览器）
+node tools/douyin-cli.mjs status --browser       # 连浏览器查创作者中心能否发布（慢）
+node tools/douyin-cli.mjs post-note "文本"        # 发图文作品
+node tools/douyin-cli.mjs post-video "文本"       # 发视频作品（走 OpenMotion 出片）
+node tools/douyin-cli.mjs dm-list                # 已有私信会话（本地库）
+node tools/douyin-cli.mjs dm-read --n 20         # 最近的评论/私信回复记录
+node tools/douyin-cli.mjs seen --n 20            # 最近刷到的作品与印象
+node tools/douyin-cli.mjs dm-send <会话id> "文本" # 演练；加 --yes 才真发
+```
+
+诚实边界：`dsh-fish-soul` 的私信是**监听式**（新消息进来才记录），所以 `dm-read/dm-list` 读的是已落库的记录，不是实时拉取；`post-*` 依赖创作者中心登录态与浏览器（DSH 正在占用浏览器时请错开或等空闲）。
