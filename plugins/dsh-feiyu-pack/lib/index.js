@@ -59,6 +59,7 @@ const DEFAULTS = {
     stageURL: 'http://127.0.0.1:8111/?model=models/hibiki/hibiki.model.json',
     startScript: 'C:/Users/17880/Desktop/Tiandao-system/scripts/start_live2d_stage.cmd',
   },
+  answer: { enabled: true },
   ask: {
     poll: true,
     intervalMs: 1500,
@@ -397,6 +398,20 @@ export function apply(ctx, rawConfig) {
       告警(`闭环启动异常：${error?.message ?? error}`);
     }
     try {
+  try {
+    ctx.on('session/event', (会话, 事件) => {
+      if (配置.answer && 配置.answer.enabled === false) return
+      if (String(事件?.type ?? '') !== 'assistant/message') return
+      const 文 = 抠正文(事件)
+      if (文 === '') return
+      const 会话id = 会话?.id ?? 会话?.sessionId ?? ''
+      void 推回答(文, 会话id).then((r) => {
+        if (r && r.ok) 运行态.回答推送 = (运行态.回答推送 ?? 0) + 1
+      })
+    }, 'dsh-feiyu-pack: answer-relay')
+  } catch (e) {
+    告警('回答转推没挂上：' + String(e?.message ?? e))
+  }
       const 停联动 = 起联动(配置.petlink, ctx, 日志);
       ctx.effect(() => () => { try { 停联动(); } catch { /* 忽略 */ } }, 'dsh-feiyu-pack: petlink');
     } catch (error) {
@@ -574,6 +589,23 @@ export function apply(ctx, rawConfig) {
 
   日志('路由已挂：/dsh-feiyu-pack/{status,repair,services,config,say,agents}');
 }
+
+/** 从会话事件里抠出正文（只认 assistant/message 的 text 块）。 */
+function 抠正文(事件) {
+  const 块 = 事件?.data?.message?.content ?? 事件?.data?.content ?? 事件?.message?.content
+  if (!Array.isArray(块)) return ''
+  return 块.filter((b) => b && b.type === 'text' && typeof b.text === 'string').map((b) => b.text).join('').trim()
+}
+
+/** 把 DSH 的一句话推给桥的回答信箱（鱼侧从这里取答 → 一个大脑、一份上下文）。 */
+async function 推回答(文本, 会话id) {
+  try {
+    return await 发JSON(`${桥基址()}/api/local/answer`, { text: 文本, session: String(会话id ?? '') }, 8000)
+  } catch (e) {
+    return { ok: false, error: String(e?.message ?? e) }
+  }
+}
+
 
 /** 常驻目录（便于外部脚本读报告）。 */
 export const paths = { root: PACK_ROOT, state: STATE_DIR, config: CONFIG_FILE };
