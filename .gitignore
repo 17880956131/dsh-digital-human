@@ -14,3 +14,7 @@ tools/
 local-brain/node_modules/
 local-brain/*.log
 local-brain/*.pid
+
+# 防止仓库把自己再拷回来（2026-12-04 清理 5767 个套娃文件 / 194 MB）
+dsh-go-plugin/server/dsh-go-plugin/
+
