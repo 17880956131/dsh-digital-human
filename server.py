@@ -621,6 +621,19 @@ def save_auto_training(state):
         pass
 
 
+def backup_memory():
+    """每天备份一次记忆库，防止数据库被意外重建。"""
+    import shutil as _shutil
+    backup_dir = DATA / "backups"
+    try:
+        backup_dir.mkdir(parents=True, exist_ok=True)
+        target = backup_dir / ("memory-" + time.strftime("%Y%m%d") + ".db")
+        if not target.exists():
+            _shutil.copy2(DATA / "memory.db", target)
+    except OSError:
+        pass
+
+
 def auto_train_cycle():
     """自动训练：观察期外，知识层新样本≥8、残差层新轨迹≥80 时触发。"""
     if observation_active():
@@ -859,6 +872,19 @@ def curiosity_predict(entity, guess=None, session="main"):
         lead = "记忆"
     elif confidence is not None and confidence < 0.35:
         lead = "语言头（低置信）"
+    for existing in _read_jsonl(PREDICTIONS):
+        if existing.get("status") == "pending" and existing.get("entity") == entity:
+            existing.update({"ts": time.time(), "guess": guess, "source": source,
+                             "session": session})
+            lines = [json.dumps(entry, ensure_ascii=False) for entry in _read_jsonl(PREDICTIONS)]
+            try:
+                with open(PREDICTIONS, "w", encoding="utf-8") as handle:
+                    handle.write("\n".join(lines) + ("\n" if lines else ""))
+            except OSError:
+                pass
+            return {"ok": True, "entity": entity, "guess": guess, "source": source,
+                    "memory_prior": [], "confidence": None, "expression": None,
+                    "gesture": None, "lead": "记忆", "reused": True}
     item = {"ts": time.time(), "entity": entity, "guess": guess, "source": source,
             "session": session, "status": "pending",
             "memory_prior": [{"text": str(hit.get("text") or "")[:120], "source": hit.get("source")}
@@ -887,8 +913,12 @@ def compare_prediction(entity, fact_text):
     compared = 0
     for item in pending:
         name = str(item.get("entity") or "")
-        if not name or (name not in fact_text and entity not in fact_text and entity not in name):
-            continue
+        if entity:
+            if not name or (name not in fact_text and entity not in name):
+                continue
+        else:
+            if not name or name not in fact_text:
+                continue
         guess = str(item.get("guess") or "")
         cosine = None
         try:
@@ -1022,7 +1052,16 @@ def knowledge_validate(mode="account"):
 
 
 def hallucination_stats():
-    items = _read_jsonl(HALLUCINATIONS)
+    raw_items = _read_jsonl(HALLUCINATIONS)
+    # 同一天同一实体的重复对照只算一次，避免统计被重复写放大
+    items = []
+    seen = set()
+    for item in raw_items:
+        key = (item.get("entity"), time.strftime("%Y-%m-%d", time.localtime(item.get("ts") or 0)))
+        if key in seen:
+            continue
+        seen.add(key)
+        items.append(item)
     total = len(items)
     hits = len([item for item in items if item.get("reward", 0) > 0])
     misses = len([item for item in items if item.get("reward", 0) < 0])
@@ -7416,6 +7455,10 @@ def background_loop():
                 system_digest()
             except Exception as error:  # noqa: BLE001
                 log_event("system-digest-error", str(error)[:120])
+            try:
+                backup_memory()
+            except Exception:  # noqa: BLE001
+                pass
             try:
                 if not observation_active():
                     auto_train_cycle()
