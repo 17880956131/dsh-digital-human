@@ -18,3 +18,9 @@ local-brain/*.pid
 # 防止仓库把自己再拷回来（2026-12-04 清理 5767 个套娃文件 / 194 MB）
 dsh-go-plugin/server/dsh-go-plugin/
 
+
+# 插件运行时状态（每台机器各自一份，不入库）
+plugins/*/state/
+plugins/*/logs/
+plugins/*/backups/
+logs/
