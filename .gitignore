@@ -8,8 +8,7 @@ __pycache__/
 *.log
 # 本地工具
 .venv/
-
-tools/
+# tools/ 不整体忽略：里面是我们的命令行（douyin-cli 等），要入库
 
 local-brain/node_modules/
 local-brain/*.log
