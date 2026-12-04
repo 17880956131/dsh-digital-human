@@ -1,0 +1,32 @@
+{
+  "name": "dsh-feiyu-pack",
+  "version": "1.0.0",
+  "description": "大肥鱼联动包：身体舞台页 + 记忆中枢 + OpenMotion 渲染 + 鱼(dsh-fish-soul)本地补丁，收成一个插件统一管",
+  "type": "module",
+  "main": "lib/index.js",
+  "exports": {
+    ".": "./lib/index.js",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "lib",
+    "assets",
+    "cordis.patch.yml",
+    "README.md"
+  ],
+  "engines": {
+    "node": ">=22.5.0"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  },
+  "keywords": [
+    "dsh",
+    "plugin",
+    "digital-human",
+    "memory",
+    "openmotion"
+  ]
+}

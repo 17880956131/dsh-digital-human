@@ -1,0 +1,33 @@
+{
+  "name": "dsh-body-fish",
+  "version": "0.1.0",
+  "description": "给 DSH 一张会说话的脸：把「大肥鱼」立绘做成 DSH 的身体（本地渲染 + edge-tts 语音 + 口型），并在每轮 assistant 回复结束时自动开口。不依赖 Vidu、不花积分。",
+  "license": "MIT",
+  "type": "module",
+  "private": true,
+  "keywords": [
+    "deepseek-harness",
+    "dsh-plugin",
+    "avatar",
+    "digital-human",
+    "tts"
+  ],
+  "main": "lib/index.js",
+  "exports": {
+    ".": "./lib/index.js",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "lib/index.js",
+    "cordis.patch.yml",
+    "README.md"
+  ],
+  "engines": {
+    "node": ">=22.5.0"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  }
+}

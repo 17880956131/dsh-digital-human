@@ -230,3 +230,12 @@ digital-human/
 - 接口：`GET /api/evolution`、`POST /api/evolution/code-snapshot`、`POST /api/evolution/scan`
 
 
+
+
+---
+
+## 一体化：一个大脑，两端（2026-12-04）
+
+原 dsh-feiyu-suite（DSH 接线 + Live2D 舞台）已并入本仓库：plugins/ 放 DSH 插件、stage/ 放舞台后端、tools/ 放启动脚本。桌面端（Windows：DSH + 舞台）与手机端（android-bridge/）共用同一个大脑和同一份记忆中枢。
+
+详见 docs/feiyu-suite.md。
