@@ -57,6 +57,35 @@ async function loadIdentity() {
 }
 loadIdentity()
 
+// 一切"她要说的话"都走这里：交给 DSH，她说什么就是什么（本地不再有台词库）
+let brainBusy = false
+async function askBrain(hint, opts) {
+  const text = String(hint || '').trim()
+  if (!text) return false
+  const quiet = !!(opts && opts.quiet)
+  if (brainBusy && quiet) return false
+  brainBusy = true
+  try {
+    const res = await fetch('/api/brain/ask', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text, source: 'stage' }),
+    })
+    const data = await res.json()
+    if (data && data.ok) {
+      if (!quiet) setStatus('等 DSH 说话…')
+      return true
+    }
+    if (!quiet) setStatus('DSH 那边没接上')
+    return false
+  } catch (err) {
+    if (!quiet) setStatus('DSH 没接上：' + String(err).slice(0, 40))
+    return false
+  } finally {
+    brainBusy = false
+  }
+}
+
+
 
 /* global PIXI */
 const $ = (id) => document.getElementById(id)
@@ -622,8 +651,8 @@ function reactToTap() {
   if (!model) return
   playMotion()
   if (!state.speaking && Math.random() < 0.5) {
-    const lines = ['别戳啦～', '在呢在呢。', '你戳我干嘛呀。', '嘿嘿。']
-    speak(lines[Math.floor(Math.random() * lines.length)], 'shy')
+    // 不再用本地台词：戳一下的回应也交给 DSH
+    askBrain('用户戳了你一下，用一句话回应，一句话就好', { quiet: true })
   }
 }
 
@@ -917,10 +946,12 @@ $('mm-camera').addEventListener('click', async () => {
 
 async function sendChatText(text) {
   lastUserText = text
-  if (true) {
-    addBubble('系统', '单主体模式：说话只在 DSH 会话里进行，舞台只负责演。')
-    return
-  }
+  const msg = String(text || '').trim()
+  if (!msg) { setStatus('先打点字'); return }
+  addBubble('你', msg)
+  const ok = await askBrain(msg)
+  if (!ok) addBubble('系统', 'DSH 没接上，等下再说')
+  return
   if (state.outbox) {
     try {
       const res = await fetch('/api/mirror/send', {
@@ -977,11 +1008,13 @@ async function sendChat() {
 const SCENES = {
   'low-battery': {
     expr: 'sad', gesture: 'tilt', cooldown: 5 * 60000, speak: true,
-    lines: { zh: '电量快没啦，记得充电哦。', ja: 'バッテリーが少ないよ、充電してね。', en: 'Battery is running low — should I get plugged in?' },
+    hint: '用户设备电量低了，用一句话提醒他充电',
+    lines: { zh: '', ja: 'バッテリーが少ないよ、充電してね。', en: 'Battery is running low — should I get plugged in?' },
   },
   charging: {
     expr: 'happy', gesture: 'nod', cooldown: 2 * 60000, speak: true,
-    lines: { zh: '充上电啦，安心～', ja: '充電きた、安心だね。', en: "Charging — that's better." },
+    hint: '用户刚插上充电器，用一句话回应',
+    lines: { zh: '', ja: '充電きた、安心だね。', en: "Charging — that's better." },
   },
   offline: {
     expr: 'sad', gesture: 'tilt', cooldown: 3 * 60000, speak: false,
@@ -989,19 +1022,23 @@ const SCENES = {
   },
   online: {
     expr: 'happy', gesture: 'nod', cooldown: 60000, speak: true,
-    lines: { zh: '网回来啦！', ja: 'ネット復活！', en: 'Network is back!' },
+    hint: '网络刚恢复，用一句话说一声',
+    lines: { zh: '', ja: 'ネット復活！', en: 'Network is back!' },
   },
   back: {
     expr: 'happy', gesture: 'sway', cooldown: 5 * 60000, speak: true,
-    lines: { zh: '你回来啦～', ja: 'おかえり〜', en: 'Welcome back!' },
+    hint: '用户刚回到电脑前，用一句话打个招呼',
+    lines: { zh: '', ja: 'おかえり〜', en: 'Welcome back!' },
   },
   night: {
     expr: 'shy', gesture: 'tilt', cooldown: 90 * 60000, speak: true,
-    lines: { zh: '这么晚了还不睡吗？', ja: 'こんな時間まで起きてるの？', en: "It's late — still awake?" },
+    hint: '已经很晚了，用一句话催他去睡觉',
+    lines: { zh: '', ja: 'こんな時間まで起きてるの？', en: "It's late — still awake?" },
   },
   idle: {
     expr: 'neutral', gesture: 'sway', cooldown: 10 * 60000, speak: false,
-    lines: { zh: '有人吗…我有点无聊。', ja: 'ねえ、誰かいる？ちょっと退屈。', en: "Anyone there? I'm a bit bored." },
+    hint: '有一阵没人跟你说话了，你主动说一句',
+    lines: { zh: '', ja: '', en: '' },
   },
   external: { expr: 'surprised', gesture: 'look', cooldown: 8000, speak: false, lines: { zh: '', ja: '', en: '' } },
 }
@@ -1018,13 +1055,17 @@ function reactScene(type, extra = {}) {
   const expression = extra.expression || scene.expr
   setExpression(expression)
   startGesture(scene.gesture)
-  const line = extra.text || scene.lines[state.lang] || scene.lines.zh
+  const extText = String((extra && extra.text) || '').trim()
   state.scenes.push(type)
   if (state.scenes.length > 5) state.scenes.shift()
-  log('scene', { type, line: String(line || '').slice(0, 30) })
-  if (!line) return
-  addBubble(IDENT.name, line)
-  if (scene.speak !== false && audioCtx) speak(line, expression)
+  log('scene', { type, line: extText.slice(0, 30) || '(交给 DSH)' })
+  if (extText) {
+    addBubble(IDENT.name, extText)
+    if (scene.speak !== false && audioCtx) speak(extText, expression)
+    return
+  }
+  // 本地台词库已删：场景只负责"她该做这个表情/动作"，话由 DSH 说
+  if (scene.speak !== false) askBrain(scene.hint || ('现在' + type + '，用一句话说点什么'), { quiet: true })
 }
 
 function setupPerception() {

@@ -450,6 +450,58 @@ async def api_joke() -> JSONResponse:
     return JSONResponse({"ok": True, "forwarded": True, "text": ""})
 
 
+# ── 统一「问大脑」入口（2026-12-04 把舞台里所有预设台词都换成这条链路）──
+BRIDGE_ASK = "http://127.0.0.1:8795/api/local/ask"
+
+
+def _forward_to_brain(text: str) -> dict:
+    import json
+    import urllib.request
+
+    payload = json.dumps({"text": text}, ensure_ascii=False).encode("utf-8")
+    req = urllib.request.Request(BRIDGE_ASK, data=payload, headers={"Content-Type": "application/json"})
+    with urllib.request.urlopen(req, timeout=6) as resp:  # noqa: S310 - 本机地址
+        return json.loads(resp.read() or b"{}")
+
+
+@app.post("/api/brain/ask")
+async def api_brain_ask(request: Request) -> JSONResponse:
+    """舞台页所有"她要说的话"都从这里进 DSH。舞台不生成内容，只负责演。"""
+    body = _read_json_safe(await request.body())
+    text = str(body.get("text") or "").strip()[:2000]
+    if not text:
+        return JSONResponse({"ok": False, "error": "text-required"}, status_code=400)
+    try:
+        queued = _forward_to_brain(text)
+    except Exception as exc:
+        return JSONResponse({"ok": False, "error": "交给 DSH 失败：%s" % exc}, status_code=502)
+    _push_mirror(text, "user")
+    return JSONResponse({"ok": True, "forwarded": True, "queued": queued})
+
+
+@app.post("/api/chat")
+async def api_chat_legacy(request: Request) -> JSONResponse:
+    body = _read_json_safe(await request.body())
+    text = str(body.get("text") or body.get("content") or body.get("message") or "").strip()[:2000]
+    if not text:
+        return JSONResponse({"ok": False, "error": "text-required"}, status_code=400)
+    try:
+        _forward_to_brain(text)
+    except Exception as exc:
+        return JSONResponse({"ok": False, "error": "交给 DSH 失败：%s" % exc}, status_code=502)
+    return JSONResponse({"ok": True, "forwarded": True, "text": ""})
+
+
+@app.get("/api/initiative")
+async def api_initiative() -> JSONResponse:
+    """她想主动说一句的时候，也由 DSH 决定说什么。"""
+    try:
+        _forward_to_brain("你有点想说话了，主动跟主人说一句，一句话就好")
+    except Exception as exc:
+        return JSONResponse({"ok": False, "error": str(exc)}, status_code=502)
+    return JSONResponse({"ok": True, "forwarded": True, "text": ""})
+
+
 app.mount("/", StaticFiles(directory=str(PUBLIC), html=True), name="public")
 
 
