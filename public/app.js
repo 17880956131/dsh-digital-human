@@ -1,4 +1,63 @@
 // 豆宝数字人舞台：Live2D 形象 + 语音口型 + 表情 + 点按互动 + 语音对话
+
+// ── 身份与环境（2026-12-04 加）────────────────────────────────
+// 这套前端原来是别人给"手机 App"写的，模板里写死"豆宝 / 住在你手机里的数字人"。
+// 我们跑在 Windows 桌面上、说话的是 DSH，所以身份与环境一律启动时问后端，不写死。
+const IDENT = {
+  name: '大肥鱼',
+  tagline: 'DSH 的身体',
+  greeting: '',
+  host: null,
+  viewer: null,
+  services: {},
+  loaded: false,
+}
+
+function envSummary() {
+  const h = IDENT.host || {}
+  const parts = []
+  if (h.os) parts.push(h.os + ' ' + (h.release || ''))
+  if (h.cpu_count) parts.push(h.cpu_count + ' 核')
+  if (h.ram_gb) parts.push(h.ram_gb + ' GB 内存')
+  if (h.gpu) parts.push(h.gpu)
+  const svc = Object.entries(IDENT.services || {})
+  if (svc.length) parts.push('服务 ' + svc.filter(([, v]) => v && v.ok).length + '/' + svc.length + ' 在线')
+  return parts.filter(Boolean).join(' · ')
+}
+
+async function loadIdentity() {
+  try {
+    const res = await fetch('/api/env')
+    const data = await res.json()
+    if (!data || !data.ok) return
+    IDENT.name = (data.identity && data.identity.name) || IDENT.name
+    IDENT.tagline = (data.identity && data.identity.tagline) || IDENT.tagline
+    IDENT.host = data.host || null
+    IDENT.viewer = data.viewer || null
+    IDENT.services = data.services || {}
+    IDENT.loaded = true
+    const where = IDENT.viewer && IDENT.viewer.is_mobile
+      ? '你手机上'
+      : '你这台 ' + ((data.host && data.host.os) || '电脑') + ' 电脑上'
+    IDENT.greeting = '你好呀，我是' + IDENT.name + '，跑在' + where + '。说话的是 DSH 的大脑。'
+    if (typeof state !== 'undefined' && state) state.greeting = IDENT.greeting
+    const h1 = document.querySelector('header h1')
+    if (h1) h1.textContent = IDENT.name + ' · 数字人舞台'
+    const env = document.getElementById('env-status')
+    if (env) env.textContent = '本机：' + envSummary()
+    const wakeP = document.querySelector('#wake p')
+    if (wakeP) {
+      wakeP.innerHTML = IDENT.name + '：' + (IDENT.tagline || '数字人身体') +
+        '。会眨眼、会换表情、说话有口型。<br>首次点按是为了解锁声音。'
+    }
+    if (typeof log === 'function') log('identity', IDENT.name + ' @ ' + envSummary())
+  } catch (err) {
+    if (typeof log === 'function') log('identity-error', String(err))
+  }
+}
+loadIdentity()
+
+
 /* global PIXI */
 const $ = (id) => document.getElementById(id)
 const statusEl = $('status')
@@ -25,7 +84,7 @@ const LANGS = {
       ['zh-CN-YunyangNeural', '云扬 · 男声播音'],
       ['zh-CN-XiaoyiNeural', '晓伊 · 女声活泼'],
     ],
-    greeting: '你好呀，我是豆宝，一个住在你手机里的数字人。要不要听个冷笑话？',
+    greeting: '你好呀，我是这台机器上的数字人身体。',
     switchLine: '好，之后我只说中文。',
   },
   ja: {
@@ -34,7 +93,7 @@ const LANGS = {
       ['ja-JP-NanamiNeural', '七海 · 女声'],
       ['ja-JP-KeitaNeural', '圭太 · 男声'],
     ],
-    greeting: 'こんにちは、豆宝だよ。スマホの中に住んでるデジタルヒューマン。寒いダジャレ、聞く？',
+    greeting: 'こんにちは、この機械の上のデジタルヒューマンだよ。',
     switchLine: 'はい、これから日本語だけで話すね。',
   },
   en: {
@@ -149,7 +208,7 @@ async function mirrorLoop() {
       mirrorSeq = Math.max(mirrorSeq, msg.seq || 0)
       const text = String(msg.text || '').replace(/```[\s\S]*?```/g, '').trim()
       if (!text) continue
-      addBubble(msg.role === 'user' ? '你' : '豆宝', text)
+      addBubble(msg.role === 'user' ? '你' : IDENT.name, text)
       if (msg.role === 'assistant' && text.length <= 160 && !state.speaking) {
         try {
           const body = await fetch('/api/body/say', {
@@ -459,7 +518,7 @@ async function captureSurface(force) {
 }
 
 async function selfCheckLoop() {
-  setStatus('豆宝在看自己…')
+  setStatus(IDENT.name + '在看自己…')
   for (let round = 0; round < 2; round += 1) {
     await captureSurface(true)
     const question = round === 0
@@ -477,7 +536,7 @@ async function selfCheckLoop() {
         }),
       })
       const data = await res.json()
-      addBubble('豆宝', data.text)
+      addBubble(IDENT.name, data.text)
       await speak(data.text, data.expression || 'neutral')
       if (data.gesture) startGesture(data.gesture)
     } catch (err) {
@@ -629,7 +688,7 @@ function scheduleSubtitle(text) {
       acc += part.length / total
       if (progress < acc) { current = part; break }
     }
-    subtitleEl.innerHTML = '<b>豆宝</b> ' + escapeHtml(current)
+    subtitleEl.innerHTML = ('<b>' + IDENT.name + '</b> ') + escapeHtml(current)
   }, 120)
 }
 
@@ -638,7 +697,7 @@ async function speak(text, expression) {
   if (!text) return
   stopSpeaking()
   setExpression(expression || 'happy')
-  setStatus('豆宝在想怎么念…')
+  setStatus(IDENT.name + '在想怎么念…')
   try {
     const res = await fetch('/api/tts', {
       method: 'POST',
@@ -781,14 +840,22 @@ async function stopRecordingAndSend() {
 // ── 大脑 ─────────────────────────────────────────────
 async function tellJoke() {
   stopSpeaking()
-  setStatus('豆宝在翻笑话本…')
+  setStatus('问问 DSH 有没有笑话…')
   try {
     const res = await fetch('/api/joke?lang=' + state.lang)
     const data = await res.json()
-    addBubble('豆宝', data.text)
-    await speak(data.text, 'happy')
+    // 本地模板笑话已经删掉了：后端只把请求转给 DSH，真正的内容随后由 DSH 自己推回来念
+    if (data && data.forwarded) {
+      addBubble(IDENT.name, '（这话我交给 DSH 了，她马上说）')
+      setStatus('等 DSH 想一个…')
+      return
+    }
+    const text = String((data && data.text) || '').trim()
+    if (!text) { setStatus('这次没想出来'); return }
+    addBubble(IDENT.name, text)
+    await speak(text, 'happy')
   } catch (err) {
-    setStatus('笑话本掉地上了')
+    setStatus('没问到，等下再说')
   }
 }
 
@@ -871,7 +938,7 @@ async function sendChatText(text) {
   addBubble('你', message)
   stopSpeaking()
   state.history.push({ role: 'user', content: message })
-  setStatus('豆宝在想要怎么回…')
+  setStatus(IDENT.name + '在想要怎么回…')
   try {
     const res = await fetch('/api/orchestrate', {
       method: 'POST',
@@ -885,7 +952,7 @@ async function sendChatText(text) {
     })
     const data = await res.json()
     setStatus('')
-    addBubble('豆宝', data.text)
+    addBubble(IDENT.name, data.text)
     showMood(data.mood)
     state.history.push({ role: 'assistant', content: data.text })
     await speak(data.text, data.expression || 'happy')
@@ -956,7 +1023,7 @@ function reactScene(type, extra = {}) {
   if (state.scenes.length > 5) state.scenes.shift()
   log('scene', { type, line: String(line || '').slice(0, 30) })
   if (!line) return
-  addBubble('豆宝', line)
+  addBubble(IDENT.name, line)
   if (scene.speak !== false && audioCtx) speak(line, expression)
 }
 
@@ -1001,10 +1068,10 @@ function setupPerception() {
             img.style.display = 'block'
             setTimeout(() => { img.style.display = 'none' }, 9000)
           }
-          addBubble('豆宝（画面）', event.text || '（生成了一张画面）')
+          addBubble(IDENT.name + '（画面）', event.text || '（生成了一张画面）')
         }
         if (event.type === 'vision' && event.text) {
-          addBubble('豆宝（看到）', event.text)
+          addBubble(IDENT.name + '（看到）', event.text)
           if (event.expression && model) {
             setExpression(event.expression)
             if (event.gesture) startGesture(event.gesture)
@@ -1012,7 +1079,7 @@ function setupPerception() {
           continue
         }
         if (event.type === 'imagination' && event.text) {
-          addBubble('豆宝（想象）', event.text)
+          addBubble(IDENT.name + '（想象）', event.text)
           if (event.expression) setExpression(event.expression)
           if (event.gesture) startGesture(event.gesture)
           if (event.visual) {
@@ -1073,7 +1140,7 @@ function setupPerception() {
         await tellJoke()
         outcome('joke')
       } else if ((decision.action === 'care' || decision.action === 'greet') && decision.text) {
-        addBubble('豆宝', decision.text)
+        addBubble(IDENT.name, decision.text)
         await speak(decision.text, decision.expression || 'neutral')
         outcome(decision.action)
       }
@@ -1089,7 +1156,7 @@ function setupPerception() {
       const res = await fetch('/api/initiative')
       const data = await res.json()
       if (!data || data.skip || !data.text) return
-      addBubble('豆宝', data.text)
+      addBubble(IDENT.name, data.text)
       showMood(data.mood)
       await speak(data.text, data.expression || 'neutral')
     } catch (err) { /* 忽略 */ }
@@ -1197,8 +1264,8 @@ $('mirror-toggle').addEventListener('change', () => {
   if (state.mirror) mirrorStarted = false
 })
 
-$('source').addEventListener('change', () => {
-  localStorage.setItem('dsh.source', $('source').value)
+if ($('source')) $('source').addEventListener('change', () => {
+  if ($('source')) localStorage.setItem('dsh.source', $('source').value)
 })
 
 $('correct-btn').addEventListener('click', async () => {
@@ -1232,7 +1299,7 @@ $('correct-btn').addEventListener('click', async () => {
 $('settings-btn').addEventListener('click', async () => {
   settingsEl.classList.remove('hidden')
   try {
-    $('source').value = localStorage.getItem('dsh.source') || 'owner'
+    if ($('source')) $('source').value = localStorage.getItem('dsh.source') || 'owner'
     $('vision-loop').checked = state.visionLoop
     $('stage-only').checked = state.stageOnly
     $('mirror-toggle').checked = state.mirror
@@ -1280,7 +1347,7 @@ $('narrate').addEventListener('click', async () => {
     })
     const data = await res.json()
     if (data.text) {
-      addBubble('豆宝', data.text)
+      addBubble(IDENT.name, data.text)
       log('narrate', data.source || 'unknown')
       await speak(data.text, 'neutral')
     }
@@ -1294,16 +1361,16 @@ $('narrate').addEventListener('click', async () => {
 applyLanguage(state.lang)
 $('rate').value = state.rate
 $('autoreact').checked = state.autoReact
-$('jokesource').value = state.jokeSource
+if ($('jokesource')) $('jokesource').value = state.jokeSource
 $('voice').addEventListener('change', () => {
   state.voice = $('voice').value
   VOICE_MEMORY[state.lang] = state.voice
   localStorage.setItem('stts.voices', JSON.stringify(VOICE_MEMORY))
 })
-$('key').value = state.key
-$('brain').value = state.brain
-$('baseurl').value = state.baseURL
-$('model').value = state.model
+if ($('key')) $('key').value = state.key
+if ($('brain')) $('brain').value = state.brain
+if ($('baseurl')) $('baseurl').value = state.baseURL
+if ($('model')) $('model').value = state.model
 $('settings-save').addEventListener('click', () => {
   state.voice = $('voice').value
   VOICE_MEMORY[state.lang] = state.voice
@@ -1311,10 +1378,10 @@ $('settings-save').addEventListener('click', () => {
   state.rate = $('rate').value
   state.key = $('key').value.trim()
   state.brain = $('brain').value
-  state.baseURL = $('baseurl').value.trim()
+  state.baseURL = $('baseurl') ? $('baseurl').value.trim() : state.baseURL
   state.model = $('model').value.trim()
   state.autoReact = $('autoreact').checked
-  state.jokeSource = $('jokesource').value
+  state.jokeSource = $('jokesource') ? $('jokesource').value : 'dsh'
   localStorage.setItem('stts.jokeSource', state.jokeSource)
   localStorage.setItem('stts.autoReact', state.autoReact ? '1' : '0')
   localStorage.setItem('stts.brain', state.brain)
@@ -1356,7 +1423,7 @@ async function autoPickBrain() {
     } else {
       return
     }
-    $('brain').value = state.brain
+    if ($('brain')) $('brain').value = state.brain
     localStorage.setItem('stts.brain', state.brain)
     log('brain', state.brain + '-auto')
   } catch (err) { /* 忽略 */ }
@@ -1384,7 +1451,7 @@ async function restorePresence() {
     autoPickBrain()
     setupPerception()
     setInterval(mirrorLoop, 3000)
-    setStatus('豆宝准备好了，点一下唤醒')
+    setStatus(IDENT.name + '准备好了，点一下唤醒')
   } catch (err) {
     setStatus('模型加载失败：' + (err && err.message ? err.message : String(err)))
     log('model-error', String(err && err.stack || err))

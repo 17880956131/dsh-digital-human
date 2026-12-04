@@ -271,6 +271,185 @@ async def probe_state():
 
 
 # 静态资源放在最后注册，避免抢在 /api 前面
+# ── 身份 + 真实环境探测（2026-12-04 加：这套页面原来是别人按"手机 App"写的，
+#    在我们这儿跑在 Windows 桌面上，模板里的"住在你手机里的数字人"和预置笑话都不成立。）──
+
+IDENTITY = {
+    "name": os.environ.get("L2D_NAME", "大肥鱼"),
+    "tagline": os.environ.get("L2D_TAGLINE", "DSH 的身体"),
+    "brain": "DeepSeek Harness · 会话 + 记忆中枢",
+}
+
+_ENV_CACHE: dict = {}
+
+
+def _gpu_name() -> str:
+    """拿显卡名。优先 nvidia-smi / wmic，都不行就返回空（不编造）。"""
+    import subprocess
+    for cmd in (
+        ["nvidia-smi", "--query-gpu=name", "--format=csv,noheader"],
+        ["powershell", "-NoProfile", "-Command",
+         "(Get-CimInstance Win32_VideoController | Select-Object -ExpandProperty Name) -join ' / '"],
+    ):
+        try:
+            out = subprocess.run(cmd, capture_output=True, text=True, timeout=8)
+            # PowerShell 那条命令是用 " / " 把多张卡拼成一行的，先拆开再筛，否则一张虚拟卡会把整行带走
+            raw = [y.strip() for x in (out.stdout or "").strip().splitlines() for y in x.split(" / ") if y.strip()]
+            # 去掉虚拟显示器/远程桌面驱动（Oray、Citrix、Basic Display 之类），只留真显卡
+            real = [x for x in raw if not any(k in x.lower() for k in ("oray", "citrix", "basic display", "idddriver", "virtual"))]
+            use = real or raw
+            if use:
+                return " / ".join(use)[:120]
+        except Exception:
+            continue
+    return ""
+
+
+def _ram_gb() -> float:
+    try:
+        import ctypes
+
+        class MEMORYSTATUSEX(ctypes.Structure):
+            _fields_ = [
+                ("dwLength", ctypes.c_ulong),
+                ("dwMemoryLoad", ctypes.c_ulong),
+                ("ullTotalPhys", ctypes.c_ulonglong),
+                ("ullAvailPhys", ctypes.c_ulonglong),
+                ("ullTotalPageFile", ctypes.c_ulonglong),
+                ("ullAvailPageFile", ctypes.c_ulonglong),
+                ("ullTotalVirtual", ctypes.c_ulonglong),
+                ("ullAvailVirtual", ctypes.c_ulonglong),
+                ("ullAvailExtendedVirtual", ctypes.c_ulonglong),
+            ]
+
+        stat = MEMORYSTATUSEX()
+        stat.dwLength = ctypes.sizeof(MEMORYSTATUSEX)
+        if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(stat)):
+            return round(stat.ullTotalPhys / 1024 ** 3, 1)
+    except Exception:
+        pass
+    try:
+        import shutil
+
+        return round(os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES") / 1024 ** 3, 1)
+    except Exception:
+        return 0.0
+
+
+def _probe_services() -> dict:
+    import json
+    import urllib.request
+
+    targets = {
+        "body-bridge": "http://127.0.0.1:8795/api/health",
+        "memory-hub": "http://127.0.0.1:8796/health",
+        "render": "http://127.0.0.1:4173/api/health",
+    }
+    out: dict = {}
+    for name, url in targets.items():
+        try:
+            with urllib.request.urlopen(url, timeout=2.5) as resp:  # noqa: S310 - 本机地址
+                body = json.loads(resp.read() or b"{}")
+            out[name] = {"ok": True, "detail": str(body.get("phase") or body.get("service") or body.get("engine") or "ok")}
+        except Exception as exc:
+            out[name] = {"ok": False, "detail": type(exc).__name__}
+    return out
+
+
+def host_env() -> dict:
+    global _ENV_CACHE
+    if _ENV_CACHE:
+        return _ENV_CACHE
+    import platform
+    import shutil
+    import sys
+
+    try:
+        free_gb = round(shutil.disk_usage(str(Path.cwd().anchor or "/")).free / 1024 ** 3, 1)
+    except Exception:
+        free_gb = 0.0
+    _ENV_CACHE = {
+        "os": platform.system(),
+        "os_version": platform.version(),
+        "machine": platform.machine(),
+        "release": platform.release(),
+        "python": platform.python_version() + " (" + sys.executable + ")",
+        "cpu_count": os.cpu_count() or 0,
+        "ram_gb": _ram_gb(),
+        "gpu": _gpu_name(),
+        "disk_free_gb": free_gb,
+        "cwd": str(Path.cwd()),
+    }
+    return _ENV_CACHE
+
+
+def _read_json_safe(raw) -> dict:
+    """容错读 JSON：空 body / 非 JSON 都当 {}，别让前端因为一个坏 body 收 500。"""
+    import json as _json
+
+    try:
+        data = _json.loads(raw or b"{}")
+        return data if isinstance(data, dict) else {}
+    except Exception:
+        return {}
+
+@app.get("/api/env")
+async def api_env(request: Request) -> JSONResponse:
+    """给前端用：这里是什么环境、她是谁、后台哪些服务活着。全部现场探测，不写死。"""
+    ua = str(request.headers.get("user-agent") or "")
+    lowered = ua.lower()
+    viewer_is_mobile = any(k in lowered for k in ("iphone", "android", "ipad", "mobile"))
+    return JSONResponse({
+        "ok": True,
+        "identity": IDENTITY,
+        "host": host_env(),
+        "viewer": {
+            "is_mobile": viewer_is_mobile,
+            "ua": ua[:180],
+            "label": "手机浏览器" if viewer_is_mobile else "电脑浏览器",
+        },
+        "services": _probe_services(),
+        "stage": {"port": 8111, "engine": "live2d-stage-shim"},
+    })
+
+
+@app.post("/api/perception/environment")
+async def api_perception_environment(request: Request) -> JSONResponse:
+    body = _read_json_safe(await request.body())
+    enabled = bool((body or {}).get("enabled"))
+    _push_mirror("环境感知" + ("已开启" if enabled else "已关闭"), "system")
+    return JSONResponse({"ok": True, "enabled": enabled})
+
+
+@app.post("/api/system/ingest")
+async def api_system_ingest(request: Request) -> JSONResponse:
+    body = _read_json_safe(await request.body())
+    kind = str((body or {}).get("kind") or "")
+    text = str((body or {}).get("text") or "")
+    if text:
+        _push_mirror(text, "system")
+    return JSONResponse({"ok": True, "kind": kind})
+
+
+@app.get("/api/joke")
+async def api_joke() -> JSONResponse:
+    """原来这里返回预置笑话本。现在改成把活交给 DSH —— 她说什么就是什么，不塞模板。"""
+    import json
+    import urllib.request
+
+    text = "讲个冷笑话，一句话就行"
+    try:
+        req = urllib.request.Request(
+            "http://127.0.0.1:8795/api/local/ask",
+            data=json.dumps({"text": text}).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+        )
+        urllib.request.urlopen(req, timeout=6).read()  # noqa: S310 - 本机地址
+    except Exception as exc:
+        return JSONResponse({"ok": False, "error": "交给 DSH 失败：%s" % exc}, status_code=502)
+    return JSONResponse({"ok": True, "forwarded": True, "text": ""})
+
+
 app.mount("/", StaticFiles(directory=str(PUBLIC), html=True), name="public")
 
 

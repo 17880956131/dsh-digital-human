@@ -9,7 +9,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="apple-touch-icon" href="/icons/icon-192.png">
-<title>豆宝 · 数字人舞台</title>
+<title>数字人舞台 · DSH 的身体</title>
 <style>
   :root { color-scheme: dark; }
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
@@ -73,7 +73,7 @@ if (new URLSearchParams(location.search).has('overlay')) {
 </head>
 <body>
 <canvas id="stage"></canvas>
-<header><span class="dot"></span><h1>豆宝 · 数字人舞台</h1><span id="mood" style="font-size:12px;opacity:.7"></span></header>
+<header><span class="dot"></span><h1>数字人舞台</h1><span id="mood" style="font-size:12px;opacity:.7"></span></header>
 <div id="status"></div>
 <div id="chatlog"></div>
 <div id="subtitle"></div>
@@ -89,7 +89,7 @@ if (new URLSearchParams(location.search).has('overlay')) {
   </div>
   <div class="row">
     <button id="talk">说话</button>
-    <input id="say" placeholder="跟豆宝说点什么…" enterkeyhint="send">
+    <input id="say" placeholder="跟她说点什么…" enterkeyhint="send">
     <button class="primary" id="send">发送</button>
   </div>
   <div class="row" style="justify-content:flex-start">
@@ -110,7 +110,7 @@ if (new URLSearchParams(location.search).has('overlay')) {
     <label class="field">语音引擎
       <select id="voice-engine">
         <option value="edge">edge-tts（云端，清晰）</option>
-        <option value="kokoro">Kokoro（本地，她自己的音色）</option>
+        
       </select>
     </label>
     <label class="field">音色
@@ -129,34 +129,7 @@ if (new URLSearchParams(location.search).has('overlay')) {
         <option value="-8%">慢一点</option>
       </select>
     </label>
-    <label class="field">大脑
-      <select id="brain">
-        <option value="account">DSH 账号（免 Key，默认）</option>
-        <option value="deepseek">DeepSeek 官方 API（填 Key）</option>
-        <option value="local">本机模型（GGUF · 127.0.0.1:8181）</option>
-        <option value="custom">自定义 OpenAI 兼容接口</option>
-      </select>
-    </label>
-    <label class="field">API Key（只存在本机浏览器）
-      <input id="key" type="password" placeholder="sk-… 不填也能讲笑话">
-    </label>
-    <label class="field">接口地址（自定义模式）
-      <input id="baseurl" placeholder="http://127.0.0.1:8080/v1">
-    </label>
-    <label class="field">模型名（自定义模式）
-      <input id="model" placeholder="qwen2.5-0.5b">
-    </label>
-    <label class="field">笑话来源
-      <select id="jokesource">
-        <option value="auto">自动（有 Key 用模型，否则内置库）</option>
-        <option value="model">本地模型现编</option>
-        <option value="bank">内置笑话库</option>
-      </select>
-    </label>
-    <div class="field"><label>反馈来源</label><select id="source">
-      <option value="owner">我本人（owner）</option>
-      <option value="guest">访客（guest）</option>
-    </select></div>
+    
     <button class="ghost" id="correct-btn">纠正她刚才的表现</button>
     <div class="field"><label><input type="checkbox" id="vision-loop"> 连续视觉（定时抓帧接入）</label></div>
     <div class="field"><label>形象模型</label>
@@ -227,8 +200,8 @@ if (new URLSearchParams(location.search).has('overlay')) {
 </div>
 
 <div id="wake">
-  <h2>点一下，唤醒豆宝</h2>
-  <p>一个住在你手机里的数字人：会眨眼、会换表情、说话有口型。<br>首次点按是为了解锁声音。</p>
+  <h2>点一下，唤醒她</h2>
+  <p id="wake-desc">这台机器上的数字人身体：会眨眼、会换表情、说话有口型。<br>首次点按是为了解锁声音。</p>
   <button class="primary" id="wake-btn">唤醒</button>
 </div>
 
